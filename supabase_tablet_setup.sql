@@ -1,0 +1,29 @@
+-- Notsen Tablet Not Alma Uygulaması - Supabase Tablo Kurulumu
+-- Bu tablolar mevcut projenizdeki diğer tabloları (görevler, panolar vb.) kesinlikle etkilemez.
+
+CREATE TABLE IF NOT EXISTS notsen_tablet_folders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color_hex BIGINT NOT NULL DEFAULT 4280656875,
+    icon TEXT DEFAULT 'folder',
+    updated_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS notsen_tablet_docs (
+    id TEXT PRIMARY KEY,
+    folder_id TEXT REFERENCES notsen_tablet_folders(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    doc_type TEXT NOT NULL,
+    page_count INTEGER NOT NULL DEFAULT 1,
+    updated_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)
+);
+
+-- RLS (Row Level Security) - Geliştirme/test aşamasında anonim erişime izin ver
+ALTER TABLE notsen_tablet_folders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notsen_tablet_docs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow public all on notsen_tablet_folders" ON notsen_tablet_folders
+    FOR ALL USING (true) WITH CHECK (true);
+
+CREATE POLICY "Allow public all on notsen_tablet_docs" ON notsen_tablet_docs
+    FOR ALL USING (true) WITH CHECK (true);

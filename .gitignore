@@ -1,0 +1,30 @@
+# Build outputs
+/build/
+app/build/
+.gradle/
+*.gradle.kts.shadow
+
+# APK & compiled outputs (build klasöründe zaten var)
+*.apk
+*.aab
+*.dex
+
+# Crash dumps & heap dumps
+*.hprof
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+local.properties
+
+# Kotlin compiler caches
+.kotlin/
+
+# Android Studio Navigation editor temp files
+.navigation/
+
+# Keystore (güvenlik)
+*.jks
+*.keystore
