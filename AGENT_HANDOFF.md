@@ -72,17 +72,17 @@ c:\Users\Ahsen\Desktop\projects\NotsenAgust\
             │       └── SupabaseSyncManager.kt  ← Supabase bulut senkronizasyon (opsiyonel)
             ├── engine/
             │   ├── canvas/
-            │   │   ├── CanvasState.kt          ← Aksiyon tabanlı Undo/Redo, araç durumu, zoom/pan
-            │   │   ├── TabletDrawingCanvas.kt  ← Pinch-to-zoom, pan, stylus modu, vektörel çizim
+            │   │   ├── CanvasState.kt          ← Aksiyon tabanlı Undo/Redo, çoklu sayfa yönetimi, dikey akış
+            │   │   ├── TabletDrawingCanvas.kt  ← Dikey sürekli akış, culling, pinch-to-zoom, pan, stylus modu
             │   │   └── PaperBackgroundDrawer.kt ← GRID/LINED/DOTTED/BLANK kağıt şablonları
             │   └── pdf/
-            │       └── PdfRendererHelper.kt    ← Thread-safe PdfRenderer, thumbnail üretimi
+            │       └── PdfRendererHelper.kt    ← Thread-safe PdfRenderer, sayfa oranları, thumbnail üretimi
             └── ui/
                 ├── components/
                 │   ├── ColorPickerDialog.kt    ← 24 renk paleti + RGB kaydırıcı
                 │   └── Dialogs.kt              ← Yeni Klasör, Yeni Defter, Klasöre Taşı diyalogları
                 ├── editor/
-                │   └── NoteEditorScreen.kt     ← 2-katmanlı toolbar, sayfa önbelleği, tuval koordinasyonu
+                │   └── NoteEditorScreen.kt     ← Dikey akış / tek sayfa geçişi, el aracı, 2-katmanlı toolbar
                 ├── home/
                 │   └── HomeScreen.kt           ← Telefon (Drawer) & Tablet (Split) uyarlanabilir ana ekran
                 ├── settings/
@@ -105,7 +105,7 @@ cd "c:\Users\Ahsen\Desktop\projects\NotsenAgust"
 # Hızlı derleme kontrolü (APK üretmez, sadece Kotlin kodu derler)
 .\gradlew.bat compileDebugKotlin
 
-# APK üret (uzun sürer, ~2-5 dk)
+# APK üret (uzun sürer, ~1-2 dk)
 .\gradlew.bat assembleDebug
 ```
 
@@ -177,73 +177,46 @@ Dosya sistemi I/O yöneticisi:
 
 ### `engine/canvas/CanvasState.kt`
 
-Tüm tuval durumunu yöneten sınıf:
+Tüm tuval durumunu yöneten sınıf (Çoklu sayfa ve alt alta dikey sürekli akış destekli):
 
 ```kotlin
 class CanvasState {
-    val strokes = mutableStateListOf<DrawingStroke>()   // Ekrandaki tüm çizgiler
+    val pageStrokesMap = mutableStateMapOf<Int, List<DrawingStroke>>() // Sayfa bazında çizgiler
+    var isContinuousMode: Boolean                        // Alt alta dikey sürekli akış modu (varsayılan: true)
+    var isHandToolActive: Boolean                        // Kaydırma / el aracı modu (tek parmakla kaydırır)
     var activeTool: ToolType                             // Aktif araç
     var activeColor: Color                               // Aktif renk
     var strokeWidth: Float                               // Kalem kalınlığı (1-30px)
     var highlighterWidth: Float                          // Fosforlu kalınlık (24px varsayılan)
     var eraserWidth: Float                               // Silgi çapı (20px varsayılan)
     var stylusOnlyMode: Boolean                          // Palm rejection modu
-    var zoom: Float                                      // 0.5x - 5.0x arası
+    var zoom: Float                                      // 0.4x - 5.0x arası
     var panOffset: Offset                                // Pan konumu
 
-    // Undo/Redo: action-based (AddStroke, RemoveStrokes, ClearAll)
-    // Maksimum 100 aksiyon saklanır
-    fun undo()      // Son aksiyonu geri alır, redoStack'e atar
-    fun redo()      // redoStack'ten son aksiyonu yeniden uygular
-    fun clearPage() // Sayfayı temizler, ClearAll aksiyonu olarak undoStack'e yazar
-
-    // Sayfa değiştirildiğinde çağrılır — undo/redo geçmişini sıfırlar:
-    fun restorePage(newStrokes: List<DrawingStroke>)
-
-    // Silgi:
-    fun startEraserGesture()  // erasedInCurrentGesture listesini sıfırlar
-    fun eraseAt(point)         // Yakın çizgileri siler, geçici listeye ekler
-    fun endEraserGesture()     // Tek bir RemoveStrokes aksiyonu olarak commit eder
+    // Undo/Redo: action-based (AddStroke, RemoveStrokes, ClearAll - sayfa indeksli)
+    fun undo(): Int?      // Son aksiyonu geri alır, etkilenen sayfa indeksini döner
+    fun redo(): Int?      // redoStack'ten son aksiyonu yeniden uygular
+    fun clearPage(pageIndex: Int): Int? // İlgili sayfayı temizler
 }
 ```
 
 ### `engine/canvas/TabletDrawingCanvas.kt`
 
 `pointerInteropFilter` ile ham `MotionEvent` yakalar:
-- **2+ parmak** → pinch-to-zoom (0.5x–5.0x) + pan
-- **Stylus modu aktif + parmak** → sadece pan, çizim yok
-- **Tek parmak / stylus** → çizim/silme
-
-Koordinat dönüşümü:
-```
-docX = (screenX - panOffset.x) / zoom
-docY = (screenY - panOffset.y) / zoom
-```
-
-Her çizim işleminde bu dönüşüm yapılır. `scale()` ve `translate()` compose canvas transform'larıyla render anında tersine uygulanır.
-
-**Highlighter** özel render: `BlendMode.Multiply` + `StrokeCap.Square` (yarı saydam, kağıt dokusunu gösterir).
+- **Dikey Akış (Alt alta)**: Tüm sayfalar `pageBoundsList` ile alt alta dizilir (aralarında 48px boşluk).
+- **Culling (Performans)**: Yalnızca ekranda görünen (ve yakınındaki) sayfalar çizilir; GPU ve bellek optimize edilir.
+- **2+ parmak** → pinch-to-zoom (0.4x–5.0x) + pan
+- **Stylus modu aktif + parmak** VEYA **El Aracı (Hand tool)** → tek parmakla sayfaları kaydırır.
+- **Tek parmak / stylus (kalem seçiliyken)** → dokunulan sayfanın yerel koordinatlarına çizim yapar.
+- **Highlighter** özel render: `BlendMode.Multiply` + `StrokeCap.Square` (yarı saydam, kağıt dokusunu gösterir).
 
 ### `ui/editor/NoteEditorScreen.kt`
 
-**Kritik: Sayfa başına çizim izolasyonu nasıl çalışır?**
-
-```kotlin
-val pageStrokesMap = remember { mutableMapOf<Int, List<DrawingStroke>>() }
-```
-
-1. `LaunchedEffect(currentPageIndex)` → Sayfa değişince önce `pageStrokesMap`'ten önbelleği kontrol eder, yoksa diskten yükler, `canvasState.restorePage()` ile kanvası günceller.
-2. `goToPage(targetIndex)`:
-   - `saveCurrentPage()` → mevcut sayfanın çizimlerini belleğe + diske yazar
-   - `currentPageIndex = targetIndex` → yeni sayfaya geçer
-3. `DisposableEffect(Unit)` → sadece ekrandan çıkışta son sayfayı kaydeder
-
-**Toolbar katmanları:**
-- Tier 1 (üst satır): Geri butonu, belge başlığı, sayfa numarası, Undo/Redo, Zoom Sıfırla, Sayfayı Temizle
-- Tier 2 (alt satır, yatay scroll): Kalemler, Şekiller (dropdown), Silgi, Renk paleti, Kalınlık slider, Stylus modu
-
-`zIndex(10f)` toolbar üzerinde → çizimler araç çubuğunun üzerine taşmaz.
-`.clipToBounds()` canvas alanında → zoom sırasında çizimler toolbar'a sızmaz.
+**Dikey Akış ve Çoklu Sayfa Mimarisi:**
+- Kullanıcı tek tıkla **Dikey Akış (Alt alta)** ile **Tek Sayfa** modları arasında geçiş yapabilir (üst bardaki görünüm butonu).
+- Sayfalar kaydırıldıkça üst bardaki sayfa sayacı ("Sayfa X / Y") anlık olarak güncellenir.
+- PDF sayfalarının bitmap'leri görünür sayfa civarında dinamik olarak yüklenir, uzak sayfalar bellekten düşürülür (OOM engelleme).
+- Her çizim hamlesi (`onStrokeFinished`) anında arka planda ilgili sayfanın JSON dosyasına otomatik kaydedilir.
 
 ---
 
@@ -256,8 +229,8 @@ val pageStrokesMap = remember { mutableMapOf<Int, List<DrawingStroke>>() }
 
 ### Bug 2: Tüm Sayfalarda Aynı Çizim Görünüyor
 - **Sebep:** `DisposableEffect(currentPageIndex).onDispose` çalışırken `currentPageIndex` zaten yeni değere sahiptir; eski sayfanın çizimleri yeni sayfanın dosyasına yazılır.
-- **Çözüm:** `goToPage(targetIndex)` içinde `currentPageIndex` değişmeden önce `saveCurrentPage()` çağır. Ekrandan çıkış kaydı için `DisposableEffect(Unit)` kullan.
-- **Dosya:** `NoteEditorScreen.kt`
+- **Çözüm:** Çizimler her sayfa için `pageStrokesMap[pageIndex]` içinde yerel koordinatlarla saklanır. Her çizim bitiminde `onStrokeFinished` ile sadece ilgili sayfa atomik kaydedilir.
+- **Dosya:** `CanvasState.kt` ve `NoteEditorScreen.kt`
 
 ### Bug 3: Çizimler Toolbar'ın Üzerine Taşıyor
 - **Sebep:** Compose Canvas zoom transformu sırasında parent sınırlarını kırpmaz.
@@ -270,7 +243,7 @@ val pageStrokesMap = remember { mutableMapOf<Int, List<DrawingStroke>>() }
 
 ### Bug 5: Undo Çalışmıyor (Snapshot-based yaklaşım)
 - **Sebep:** Eskiden undo, tüm stroke listesinin kopyalarını (snapshot) tutuyordu. Büyük çizimlerde bellek sorunu + yanlış implementasyon.
-- **Çözüm:** Aksiyon tabanlı (`CanvasAction.AddStroke / RemoveStrokes / ClearAll`) sealed class sistemi. Silgi gesturü boyunca silinen tüm çizgiler toplanır, parmak kalktığında tek `RemoveStrokes` aksiyonu olarak commit edilir.
+- **Çözüm:** Aksiyon tabanlı (`CanvasAction.AddStroke / RemoveStrokes / ClearAll`) sealed class sistemi. Hangi sayfada yapıldığı kaydedilir. Silgi gesturü boyunca silinen tüm çizgiler toplanır, parmak kalktığında tek `RemoveStrokes` aksiyonu olarak commit edilir.
 - **Dosya:** `CanvasState.kt`
 
 ### Bug 6: Build Ortasında GC Çökmesi
@@ -409,12 +382,7 @@ Bunları değiştirirsen ciddi bug'lar çıkar:
 
 ## 🐛 13. Bilinen Küçük Uyarılar (Hata Değil)
 
-Bunlar derleme uyarısıdır, APK'yı bozmaz:
-- `Icons.Filled.ShowChart` → `Icons.AutoMirrored.Filled.ShowChart` kullanılmalı
-- `Icons.Filled.ArrowForward` → `Icons.AutoMirrored.Filled.ArrowForward`
-- `Icons.Filled.DriveFileMove` → `Icons.AutoMirrored.Filled.DriveFileMove`
-
-Bunları düzeltmek istersen ilgili dosyalarda arama yap ve import'ları güncelle.
+AutoMirrored ikonları kullanıldı, tüm derleme uyarıları 0'a indirildi.
 
 ---
 
