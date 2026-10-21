@@ -3,7 +3,7 @@ package com.notsen.agust.engine.canvas
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -18,18 +18,32 @@ import kotlin.math.max
 import kotlin.math.min
 
 sealed class CanvasAction {
-    data class AddStroke(val stroke: DrawingStroke) : CanvasAction()
-    data class RemoveStrokes(val removed: List<DrawingStroke>) : CanvasAction()
-    data class ClearAll(val cleared: List<DrawingStroke>) : CanvasAction()
+    data class AddStroke(val pageIndex: Int, val stroke: DrawingStroke) : CanvasAction()
+    data class RemoveStrokes(val pageIndex: Int, val removed: List<DrawingStroke>) : CanvasAction()
+    data class ClearAll(val pageIndex: Int, val cleared: List<DrawingStroke>) : CanvasAction()
 }
 
 class CanvasState(
     initialStrokes: List<DrawingStroke> = emptyList()
 ) {
-    val strokes = mutableStateListOf<DrawingStroke>().apply { addAll(initialStrokes) }
+    // Stores strokes per page (0-indexed)
+    val pageStrokesMap = mutableStateMapOf<Int, List<DrawingStroke>>().apply {
+        put(0, initialStrokes)
+    }
+
+    // Active page for single-page mode or currently drawing page
+    var activeStrokePageIndex by mutableIntStateOf(0)
+
+    // Backward-compatibility: returns strokes of current active page
+    val strokes: List<DrawingStroke>
+        get() = pageStrokesMap[activeStrokePageIndex] ?: emptyList()
+
     var currentStroke by mutableStateOf<DrawingStroke?>(null)
 
     var activeTool by mutableStateOf(ToolType.PEN)
+    var isHandToolActive by mutableStateOf(false) // Pan/scroll with 1 finger
+    var isContinuousMode by mutableStateOf(true) // Alt alta dikey sürekli kaydırma (default)
+
     var activeColor by mutableStateOf(Color(0xFF0F172A)) // Slate 900
     var strokeWidth by mutableStateOf(3.5f)
     var highlighterWidth by mutableStateOf(24f)
@@ -44,13 +58,13 @@ class CanvasState(
     private val redoStack = mutableListOf<CanvasAction>()
 
     private val erasedInCurrentGesture = mutableListOf<DrawingStroke>()
+    private var activeEraserPageIndex: Int = 0
 
     var undoVersion by mutableIntStateOf(0)
     var redoVersion by mutableIntStateOf(0)
 
     val canUndo: Boolean get() {
-        // Trigger recomposition on version or stroke count change
-        return undoVersion >= 0 && (undoStack.isNotEmpty() || strokes.isNotEmpty())
+        return undoVersion >= 0 && (undoStack.isNotEmpty() || (pageStrokesMap[activeStrokePageIndex]?.isNotEmpty() == true))
     }
 
     val canRedo: Boolean get() {
@@ -70,9 +84,16 @@ class CanvasState(
                tool == ToolType.SHAPE_TRIANGLE
     }
 
+    fun setPageStrokes(pageIndex: Int, newStrokes: List<DrawingStroke>) {
+        pageStrokesMap[pageIndex] = newStrokes
+    }
+
+    fun getPageStrokes(pageIndex: Int): List<DrawingStroke> {
+        return pageStrokesMap[pageIndex] ?: emptyList()
+    }
+
     fun restorePage(newStrokes: List<DrawingStroke>) {
-        strokes.clear()
-        strokes.addAll(newStrokes)
+        pageStrokesMap[activeStrokePageIndex] = newStrokes
         undoStack.clear()
         redoStack.clear()
         erasedInCurrentGesture.clear()
@@ -80,7 +101,8 @@ class CanvasState(
         notifyHistoryChanged()
     }
 
-    fun startStroke(point: StrokePoint) {
+    fun startStroke(pageIndex: Int, point: StrokePoint) {
+        activeStrokePageIndex = pageIndex
         val width = when (activeTool) {
             ToolType.HIGHLIGHTER -> highlighterWidth
             ToolType.ERASER -> eraserWidth
@@ -108,6 +130,10 @@ class CanvasState(
         )
     }
 
+    fun startStroke(point: StrokePoint) {
+        startStroke(activeStrokePageIndex, point)
+    }
+
     fun appendPoint(point: StrokePoint) {
         val stroke = currentStroke ?: return
         if (isShapeTool(stroke.tool)) {
@@ -117,30 +143,43 @@ class CanvasState(
         }
     }
 
-    fun endStroke() {
-        val stroke = currentStroke ?: return
+    fun endStroke(): Int? {
+        val stroke = currentStroke ?: return null
+        val targetPage = activeStrokePageIndex
         if (stroke.points.size > 1 || stroke.points.isNotEmpty()) {
-            strokes.add(stroke)
+            val list = pageStrokesMap[targetPage]?.toMutableList() ?: mutableListOf()
+            list.add(stroke)
+            pageStrokesMap[targetPage] = list
+
             if (undoStack.size >= 100) {
                 undoStack.removeAt(0)
             }
-            undoStack.add(CanvasAction.AddStroke(stroke))
+            undoStack.add(CanvasAction.AddStroke(targetPage, stroke))
             redoStack.clear()
             notifyHistoryChanged()
         }
         currentStroke = null
+        return targetPage
+    }
+
+    fun startEraserGesture(pageIndex: Int, point: StrokePoint) {
+        activeEraserPageIndex = pageIndex
+        erasedInCurrentGesture.clear()
+        eraseAt(pageIndex, point)
     }
 
     fun startEraserGesture(point: StrokePoint) {
-        erasedInCurrentGesture.clear()
-        eraseAt(point)
+        startEraserGesture(activeStrokePageIndex, point)
     }
 
-    fun eraseAt(point: StrokePoint) {
+    fun eraseAt(pageIndex: Int, point: StrokePoint) {
+        val list = pageStrokesMap[pageIndex] ?: return
+        if (list.isEmpty()) return
+
         val threshold = (eraserWidth * 1.5f).coerceAtLeast(24f)
         val toRemove = mutableListOf<DrawingStroke>()
 
-        for (stroke in strokes) {
+        for (stroke in list) {
             if (isShapeTool(stroke.tool) && stroke.points.size >= 2) {
                 val p0 = stroke.points[0]
                 val p1 = stroke.points[1]
@@ -163,85 +202,119 @@ class CanvasState(
         }
 
         if (toRemove.isNotEmpty()) {
-            strokes.removeAll(toRemove)
+            val updated = list.toMutableList()
+            updated.removeAll(toRemove)
+            pageStrokesMap[pageIndex] = updated
             erasedInCurrentGesture.addAll(toRemove)
             notifyHistoryChanged()
         }
     }
 
-    fun endEraserGesture() {
+    fun eraseAt(point: StrokePoint) {
+        eraseAt(activeStrokePageIndex, point)
+    }
+
+    fun endEraserGesture(): Int? {
         if (erasedInCurrentGesture.isNotEmpty()) {
+            val targetPage = activeEraserPageIndex
             if (undoStack.size >= 100) {
                 undoStack.removeAt(0)
             }
-            undoStack.add(CanvasAction.RemoveStrokes(erasedInCurrentGesture.toList()))
+            undoStack.add(CanvasAction.RemoveStrokes(targetPage, erasedInCurrentGesture.toList()))
             redoStack.clear()
             erasedInCurrentGesture.clear()
             notifyHistoryChanged()
+            return targetPage
         }
+        return null
     }
 
-    fun undo() {
+    fun undo(): Int? {
         if (undoStack.isNotEmpty()) {
             val action = undoStack.removeAt(undoStack.lastIndex)
-            when (action) {
+            val pageIdx = when (action) {
                 is CanvasAction.AddStroke -> {
-                    strokes.remove(action.stroke)
+                    val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
+                    list.remove(action.stroke)
+                    pageStrokesMap[action.pageIndex] = list
                     redoStack.add(action)
+                    action.pageIndex
                 }
                 is CanvasAction.RemoveStrokes -> {
-                    strokes.addAll(action.removed)
+                    val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
+                    list.addAll(action.removed)
+                    pageStrokesMap[action.pageIndex] = list
                     redoStack.add(action)
+                    action.pageIndex
                 }
                 is CanvasAction.ClearAll -> {
-                    strokes.addAll(action.cleared)
+                    val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
+                    list.addAll(action.cleared)
+                    pageStrokesMap[action.pageIndex] = list
                     redoStack.add(action)
+                    action.pageIndex
                 }
             }
             notifyHistoryChanged()
-            return
+            return pageIdx
         }
 
-        // Direct fallback: if undoStack was empty but there are strokes
-        if (strokes.isNotEmpty()) {
-            val lastStroke = strokes.removeAt(strokes.lastIndex)
-            redoStack.add(CanvasAction.AddStroke(lastStroke))
+        // Direct fallback: if undoStack was empty but current page has strokes
+        val currentList = pageStrokesMap[activeStrokePageIndex]?.toMutableList()
+        if (!currentList.isNullOrEmpty()) {
+            val lastStroke = currentList.removeAt(currentList.lastIndex)
+            pageStrokesMap[activeStrokePageIndex] = currentList
+            redoStack.add(CanvasAction.AddStroke(activeStrokePageIndex, lastStroke))
             notifyHistoryChanged()
+            return activeStrokePageIndex
         }
+        return null
     }
 
-    fun redo() {
+    fun redo(): Int? {
         if (redoStack.isNotEmpty()) {
             val action = redoStack.removeAt(redoStack.lastIndex)
-            when (action) {
+            val pageIdx = when (action) {
                 is CanvasAction.AddStroke -> {
-                    strokes.add(action.stroke)
+                    val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
+                    list.add(action.stroke)
+                    pageStrokesMap[action.pageIndex] = list
                     undoStack.add(action)
+                    action.pageIndex
                 }
                 is CanvasAction.RemoveStrokes -> {
-                    strokes.removeAll(action.removed)
+                    val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
+                    list.removeAll(action.removed)
+                    pageStrokesMap[action.pageIndex] = list
                     undoStack.add(action)
+                    action.pageIndex
                 }
                 is CanvasAction.ClearAll -> {
-                    strokes.clear()
+                    pageStrokesMap[action.pageIndex] = emptyList()
                     undoStack.add(action)
+                    action.pageIndex
                 }
             }
             notifyHistoryChanged()
+            return pageIdx
         }
+        return null
     }
 
-    fun clearPage() {
-        if (strokes.isNotEmpty()) {
-            val all = strokes.toList()
-            strokes.clear()
+    fun clearPage(pageIndex: Int = activeStrokePageIndex): Int? {
+        val currentList = pageStrokesMap[pageIndex] ?: return null
+        if (currentList.isNotEmpty()) {
+            val all = currentList.toList()
+            pageStrokesMap[pageIndex] = emptyList()
             if (undoStack.size >= 100) {
                 undoStack.removeAt(0)
             }
-            undoStack.add(CanvasAction.ClearAll(all))
+            undoStack.add(CanvasAction.ClearAll(pageIndex, all))
             redoStack.clear()
             notifyHistoryChanged()
+            return pageIndex
         }
+        return null
     }
 
     fun resetZoom() {

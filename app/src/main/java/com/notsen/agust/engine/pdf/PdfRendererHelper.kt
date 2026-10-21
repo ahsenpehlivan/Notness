@@ -30,6 +30,21 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
     val pageCount: Int
         get() = renderer?.pageCount ?: 0
 
+    fun getPageAspectRatio(pageIndex: Int): Float {
+        val r = renderer ?: return 1.4142f
+        if (pageIndex < 0 || pageIndex >= r.pageCount) return 1.4142f
+        return synchronized(r) {
+            try {
+                val page = r.openPage(pageIndex)
+                val ratio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
+                page.close()
+                ratio
+            } catch (e: Exception) {
+                1.4142f
+            }
+        }
+    }
+
     suspend fun renderPage(pageIndex: Int, targetWidth: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
         val r = renderer ?: return@withContext null
         if (pageIndex < 0 || pageIndex >= r.pageCount) return@withContext null

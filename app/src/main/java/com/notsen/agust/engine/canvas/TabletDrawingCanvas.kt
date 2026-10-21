@@ -7,7 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -15,51 +19,96 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
 import com.notsen.agust.data.model.DrawingStroke
 import com.notsen.agust.data.model.PageTemplate
 import com.notsen.agust.data.model.StrokePoint
 import com.notsen.agust.data.model.ToolType
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+data class PageBounds(
+    val pageIndex: Int,
+    val topY: Float,
+    val height: Float
+)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TabletDrawingCanvas(
     state: CanvasState,
-    backgroundBitmap: Bitmap?,
+    backgroundBitmap: Bitmap? = null,
+    pageBitmaps: Map<Int, Bitmap?> = emptyMap(),
     template: PageTemplate,
+    totalPages: Int = 1,
     paperWidth: Float = 1600f,
     paperHeight: Float = 2262f, // A4 ratio default
+    pageAspectRatios: Map<Int, Float> = emptyMap(),
+    pageSpacing: Float = 48f,
+    onVisiblePageChanged: ((Int) -> Unit)? = null,
+    onStrokeFinished: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // Multi-touch tracking for pinch & pan
-    var prevFocusX = remember { 0f }
-    var prevFocusY = remember { 0f }
-    var prevSpan = remember { 0f }
-    var isPinching = remember { false }
+    var prevFocusX by remember { mutableFloatStateOf(0f) }
+    var prevFocusY by remember { mutableFloatStateOf(0f) }
+    var prevSpan by remember { mutableFloatStateOf(0f) }
+    var isPinching by remember { mutableStateOf(false) }
+
+    var canvasWidth by remember { mutableFloatStateOf(1080f) }
+    var canvasHeight by remember { mutableFloatStateOf(1920f) }
+
+    // Precalculate vertical positions of each page in continuous scroll mode
+    val pageBoundsList = remember(totalPages, paperWidth, paperHeight, pageAspectRatios, pageSpacing) {
+        val list = mutableListOf<PageBounds>()
+        var currentY = 24f // Initial top margin
+        for (i in 0 until totalPages.coerceAtLeast(1)) {
+            val ratio = pageAspectRatios[i] ?: (paperHeight / paperWidth)
+            val h = paperWidth * ratio
+            list.add(PageBounds(i, currentY, h))
+            currentY += h + pageSpacing
+        }
+        list
+    }
+
+    fun findPageIndex(docY: Float): Int {
+        if (pageBoundsList.isEmpty()) return 0
+        for (pb in pageBoundsList) {
+            if (docY >= pb.topY - pageSpacing / 2f && docY < pb.topY + pb.height + pageSpacing / 2f) {
+                return pb.pageIndex
+            }
+        }
+        return if (docY < (pageBoundsList.firstOrNull()?.topY ?: 0f)) {
+            0
+        } else {
+            pageBoundsList.last().pageIndex
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(Color(0xFFE2E8F0)) // Background surrounding the paper
+            .background(Color(0xFFE2E8F0)) // Background surrounding the paper (Slate 200)
+            .onSizeChanged { size ->
+                canvasWidth = size.width.toFloat()
+                canvasHeight = size.height.toFloat()
+            }
             .pointerInteropFilter { motionEvent ->
                 val pointerCount = motionEvent.pointerCount
 
                 if (pointerCount >= 2) {
-                    // Pinch-to-zoom and Pan
+                    // Two fingers: Pinch-to-zoom and Pan across all pages
                     val x0 = motionEvent.getX(0)
                     val y0 = motionEvent.getY(0)
                     val x1 = motionEvent.getX(1)
@@ -81,13 +130,20 @@ fun TabletDrawingCanvas(
                         MotionEvent.ACTION_MOVE -> {
                             if (prevSpan > 10f && span > 10f) {
                                 val scaleFactor = span / prevSpan
-                                val newZoom = (state.zoom * scaleFactor).coerceIn(0.5f, 5.0f)
+                                val newZoom = (state.zoom * scaleFactor).coerceIn(0.4f, 5.0f)
 
                                 val dx = focusX - prevFocusX
                                 val dy = focusY - prevFocusY
 
                                 state.zoom = newZoom
                                 state.panOffset += Offset(dx, dy)
+
+                                // Report visible page in continuous mode
+                                if (state.isContinuousMode) {
+                                    val centerDocY = (-state.panOffset.y + canvasHeight / 2f) / state.zoom
+                                    val visiblePage = findPageIndex(centerDocY)
+                                    onVisiblePageChanged?.invoke(visiblePage)
+                                }
                             }
                             prevFocusX = focusX
                             prevFocusY = focusY
@@ -112,8 +168,10 @@ fun TabletDrawingCanvas(
                 val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
                                toolType == MotionEvent.TOOL_TYPE_ERASER
 
-                // If stylus-only mode is active and user touches with finger, pan the canvas
-                if (state.stylusOnlyMode && !isStylus) {
+                // If hand tool is active OR (stylus-only mode active and user touches with finger), pan/scroll
+                val shouldPan = state.isHandToolActive || (state.stylusOnlyMode && !isStylus)
+
+                if (shouldPan) {
                     when (motionEvent.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             prevFocusX = motionEvent.x
@@ -125,6 +183,13 @@ fun TabletDrawingCanvas(
                             state.panOffset += Offset(dx, dy)
                             prevFocusX = motionEvent.x
                             prevFocusY = motionEvent.y
+
+                            // Report visible page in continuous mode
+                            if (state.isContinuousMode) {
+                                val centerDocY = (-state.panOffset.y + canvasHeight / 2f) / state.zoom
+                                val visiblePage = findPageIndex(centerDocY)
+                                onVisiblePageChanged?.invoke(visiblePage)
+                            }
                         }
                     }
                     return@pointerInteropFilter true
@@ -135,31 +200,60 @@ fun TabletDrawingCanvas(
                 val screenY = motionEvent.y
                 val pressure = motionEvent.pressure.coerceIn(0.2f, 1.5f)
 
-                // Convert screen coord to doc coord
+                // Convert screen coord to global document coord
                 val docX = (screenX - state.panOffset.x) / state.zoom
                 val docY = (screenY - state.panOffset.y) / state.zoom
-                val point = StrokePoint(docX, docY, pressure)
+
+                val targetPageIndex = if (state.isContinuousMode) {
+                    findPageIndex(docY)
+                } else {
+                    state.activeStrokePageIndex
+                }
+
+                val targetTopY = if (state.isContinuousMode) {
+                    pageBoundsList.getOrNull(targetPageIndex)?.topY ?: 0f
+                } else {
+                    0f
+                }
+
+                // Local coordinates relative to target page
+                val localX = docX
+                val localY = docY - targetTopY
+                val localPoint = StrokePoint(localX, localY, pressure)
 
                 when (motionEvent.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         if (state.activeTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
-                            state.startEraserGesture(point)
+                            state.startEraserGesture(targetPageIndex, localPoint)
                         } else {
-                            state.startStroke(point)
+                            state.startStroke(targetPageIndex, localPoint)
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (state.activeTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
-                            state.eraseAt(point)
+                            state.eraseAt(targetPageIndex, localPoint)
                         } else {
-                            state.appendPoint(point)
+                            // If drawing was in progress on a specific page, keep stroke attached to that page
+                            val activePage = state.activeStrokePageIndex
+                            val activeTop = if (state.isContinuousMode) {
+                                pageBoundsList.getOrNull(activePage)?.topY ?: 0f
+                            } else {
+                                0f
+                            }
+                            state.appendPoint(StrokePoint(docX, docY - activeTop, pressure))
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (state.activeTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
-                            state.endEraserGesture()
+                            val modifiedPage = state.endEraserGesture()
+                            if (modifiedPage != null) {
+                                onStrokeFinished?.invoke(modifiedPage)
+                            }
                         } else {
-                            state.endStroke()
+                            val modifiedPage = state.endStroke()
+                            if (modifiedPage != null) {
+                                onStrokeFinished?.invoke(modifiedPage)
+                            }
                         }
                     }
                 }
@@ -167,33 +261,121 @@ fun TabletDrawingCanvas(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize().clipToBounds()) {
-            // Apply pan and zoom transforms
             translate(left = state.panOffset.x, top = state.panOffset.y) {
                 scale(scale = state.zoom, pivot = Offset.Zero) {
-                    // Draw Background (PDF / Image / Template)
-                    if (backgroundBitmap != null && !backgroundBitmap.isRecycled) {
-                        val imageBitmap = backgroundBitmap.asImageBitmap()
-                        drawImage(
-                            image = imageBitmap,
-                            topLeft = Offset.Zero
-                        )
+                    if (state.isContinuousMode) {
+                        // Render all pages vertically stacked
+                        val viewMinY = (-state.panOffset.y) / state.zoom - 300f
+                        val viewMaxY = (-state.panOffset.y + size.height) / state.zoom + 300f
+
+                        for (pb in pageBoundsList) {
+                            val pageIdx = pb.pageIndex
+                            val pageTop = pb.topY
+                            val pageH = pb.height
+
+                            // Culling: check if page is within viewport + buffer
+                            val isVisible = (pageTop + pageH >= viewMinY) && (pageTop <= viewMaxY)
+                            if (!isVisible) {
+                                // Draw simple placeholder for offscreen page
+                                drawRect(
+                                    color = Color.White,
+                                    topLeft = Offset(0f, pageTop),
+                                    size = Size(paperWidth, pageH)
+                                )
+                                drawRect(
+                                    color = Color(0xFFCBD5E1),
+                                    topLeft = Offset(0f, pageTop),
+                                    size = Size(paperWidth, pageH),
+                                    style = Stroke(2f)
+                                )
+                                continue
+                            }
+
+                            // 1. Draw page background
+                            drawRect(
+                                color = Color.White,
+                                topLeft = Offset(0f, pageTop),
+                                size = Size(paperWidth, pageH)
+                            )
+                            drawRect(
+                                color = Color(0xFF94A3B8),
+                                topLeft = Offset(0f, pageTop),
+                                size = Size(paperWidth, pageH),
+                                style = Stroke(2f)
+                            )
+
+                            // 2. Draw PDF bitmap or Notebook template
+                            val bmp = pageBitmaps[pageIdx] ?: if (pageIdx == 0) backgroundBitmap else null
+                            if (bmp != null && !bmp.isRecycled) {
+                                val imageBitmap = bmp.asImageBitmap()
+                                drawImage(
+                                    image = imageBitmap,
+                                    topLeft = Offset(0f, pageTop)
+                                )
+                            } else {
+                                translate(left = 0f, top = pageTop) {
+                                    PaperBackgroundDrawer.drawTemplate(
+                                        drawScope = this,
+                                        template = template,
+                                        width = paperWidth,
+                                        height = pageH
+                                    )
+                                }
+                            }
+
+                            // 3. Draw completed strokes for this page
+                            translate(left = 0f, top = pageTop) {
+                                val pageStrokes = state.getPageStrokes(pageIdx)
+                                for (stroke in pageStrokes) {
+                                    drawStroke(this, stroke)
+                                }
+
+                                // 4. Draw current in-progress stroke if it belongs to this page
+                                if (state.activeStrokePageIndex == pageIdx && state.currentStroke != null) {
+                                    drawStroke(this, state.currentStroke!!)
+                                }
+                            }
+                        }
                     } else {
-                        PaperBackgroundDrawer.drawTemplate(
-                            drawScope = this,
-                            template = template,
-                            width = paperWidth,
-                            height = paperHeight
+                        // Single-page mode
+                        val currentIdx = state.activeStrokePageIndex
+                        val bmp = backgroundBitmap ?: pageBitmaps[currentIdx]
+
+                        drawRect(
+                            color = Color.White,
+                            topLeft = Offset.Zero,
+                            size = Size(paperWidth, paperHeight)
                         )
-                    }
+                        drawRect(
+                            color = Color(0xFFCBD5E1),
+                            topLeft = Offset.Zero,
+                            size = Size(paperWidth, paperHeight),
+                            style = Stroke(2f)
+                        )
 
-                    // Draw completed strokes
-                    for (stroke in state.strokes) {
-                        drawStroke(this, stroke)
-                    }
+                        if (bmp != null && !bmp.isRecycled) {
+                            val imageBitmap = bmp.asImageBitmap()
+                            drawImage(
+                                image = imageBitmap,
+                                topLeft = Offset.Zero
+                            )
+                        } else {
+                            PaperBackgroundDrawer.drawTemplate(
+                                drawScope = this,
+                                template = template,
+                                width = paperWidth,
+                                height = paperHeight
+                            )
+                        }
 
-                    // Draw stroke in progress
-                    state.currentStroke?.let { strokeInProgress ->
-                        drawStroke(this, strokeInProgress)
+                        val pageStrokes = state.getPageStrokes(currentIdx)
+                        for (stroke in pageStrokes) {
+                            drawStroke(this, stroke)
+                        }
+
+                        state.currentStroke?.let { strokeInProgress ->
+                            drawStroke(this, strokeInProgress)
+                        }
                     }
                 }
             }
@@ -266,8 +448,8 @@ private fun drawStroke(drawScope: DrawScope, stroke: DrawingStroke) {
             drawScope.drawPath(arrowPath, color = color, style = strokeStyle, blendMode = blendMode)
         }
         ToolType.SHAPE_RECTANGLE -> {
-            val left = kotlin.math.min(p0.x, p1.x)
-            val top = kotlin.math.min(p0.y, p1.y)
+            val left = min(p0.x, p1.x)
+            val top = min(p0.y, p1.y)
             val w = kotlin.math.abs(p1.x - p0.x)
             val h = kotlin.math.abs(p1.y - p0.y)
             drawScope.drawRect(
@@ -279,8 +461,8 @@ private fun drawStroke(drawScope: DrawScope, stroke: DrawingStroke) {
             )
         }
         ToolType.SHAPE_CIRCLE -> {
-            val left = kotlin.math.min(p0.x, p1.x)
-            val top = kotlin.math.min(p0.y, p1.y)
+            val left = min(p0.x, p1.x)
+            val top = min(p0.y, p1.y)
             val w = kotlin.math.abs(p1.x - p0.x)
             val h = kotlin.math.abs(p1.y - p0.y)
             drawScope.drawOval(
@@ -292,10 +474,10 @@ private fun drawStroke(drawScope: DrawScope, stroke: DrawingStroke) {
             )
         }
         ToolType.SHAPE_TRIANGLE -> {
-            val minX = kotlin.math.min(p0.x, p1.x)
-            val maxX = kotlin.math.max(p0.x, p1.x)
-            val minY = kotlin.math.min(p0.y, p1.y)
-            val maxY = kotlin.math.max(p0.y, p1.y)
+            val minX = min(p0.x, p1.x)
+            val maxX = max(p0.x, p1.x)
+            val minY = min(p0.y, p1.y)
+            val maxY = max(p0.y, p1.y)
             val path = Path().apply {
                 moveTo((minX + maxX) / 2f, minY)
                 lineTo(minX, maxY)

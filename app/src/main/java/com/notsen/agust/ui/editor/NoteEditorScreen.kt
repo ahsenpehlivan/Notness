@@ -22,28 +22,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Highlight
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.ChangeHistory
-import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.ShowChart
-import com.notsen.agust.ui.components.ColorPickerDialog
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -55,17 +56,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,11 +71,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.notsen.agust.NotsenApplication
 import com.notsen.agust.data.model.Document
 import com.notsen.agust.data.model.DocumentType
@@ -86,6 +83,7 @@ import com.notsen.agust.data.model.ToolType
 import com.notsen.agust.engine.canvas.CanvasState
 import com.notsen.agust.engine.canvas.TabletDrawingCanvas
 import com.notsen.agust.engine.pdf.PdfRendererHelper
+import com.notsen.agust.ui.components.ColorPickerDialog
 import com.notsen.agust.ui.theme.BrandBlue
 import com.notsen.agust.ui.theme.BrandBlueLight
 import com.notsen.agust.ui.theme.Slate100
@@ -122,93 +120,130 @@ fun NoteEditorScreen(
     var currentPageIndex by remember { mutableIntStateOf(0) }
     var totalPages by remember { mutableIntStateOf(document.pageCount.coerceAtLeast(1)) }
 
-    val pageStrokesMap = remember { mutableMapOf<Int, List<com.notsen.agust.data.model.DrawingStroke>>() }
-    val pageUndoMap = remember { mutableMapOf<Int, List<List<com.notsen.agust.data.model.DrawingStroke>>>() }
-
     val canvasState = remember { CanvasState() }
-    var currentBgBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap?>() }
+    val pageAspectRatios = remember { mutableStateMapOf<Int, Float>() }
+
     var pdfHelper by remember { mutableStateOf<PdfRendererHelper?>(null) }
+    var singleImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     var showThicknessMenu by remember { mutableStateOf(false) }
     var showShapesMenu by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
 
-    // Initialize PDF renderer or Image Bitmap
+    // Load initial annotations for pages
     LaunchedEffect(document.id) {
-        if (document.type == DocumentType.PDF && document.filePath != null) {
-            val file = File(document.filePath)
-            if (file.exists()) {
-                val helper = PdfRendererHelper(file)
-                pdfHelper = helper
-                totalPages = helper.pageCount.coerceAtLeast(1)
+        for (i in 0 until totalPages) {
+            val loaded = storage.loadPageAnnotations(document.id, i)
+            if (loaded.isNotEmpty()) {
+                canvasState.setPageStrokes(i, loaded)
             }
         }
     }
 
-    // Load background & annotations when currentPageIndex changes
-    LaunchedEffect(currentPageIndex, pdfHelper) {
-        val strokes = if (pageStrokesMap.containsKey(currentPageIndex)) {
-            pageStrokesMap[currentPageIndex] ?: emptyList()
-        } else {
-            val loaded = storage.loadPageAnnotations(document.id, currentPageIndex)
-            pageStrokesMap[currentPageIndex] = loaded
-            loaded
-        }
-        canvasState.restorePage(strokes)
-
-        // Load background
+    // Initialize PDF helper or single image
+    LaunchedEffect(document.id) {
         when (document.type) {
             DocumentType.PDF -> {
-                pdfHelper?.let { helper ->
-                    currentBgBitmap = helper.renderPage(currentPageIndex, 1600)
+                if (document.filePath != null) {
+                    val file = File(document.filePath)
+                    if (file.exists()) {
+                        val helper = PdfRendererHelper(file)
+                        pdfHelper = helper
+                        val pages = helper.pageCount.coerceAtLeast(1)
+                        totalPages = pages
+                        for (i in 0 until pages) {
+                            pageAspectRatios[i] = helper.getPageAspectRatio(i)
+                        }
+                    }
                 }
             }
             DocumentType.IMAGE -> {
                 document.filePath?.let { path ->
                     val file = File(path)
                     if (file.exists()) {
-                        currentBgBitmap = BitmapFactory.decodeFile(file.absolutePath)
+                        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                        singleImageBitmap = bmp
+                        if (bmp != null && bmp.width > 0) {
+                            pageAspectRatios[0] = bmp.height.toFloat() / bmp.width.toFloat()
+                        }
                     }
                 }
             }
             DocumentType.NOTEBOOK -> {
-                currentBgBitmap = null // Renders paper template
+                // Default A4 ratio for notebook
+                for (i in 0 until totalPages) {
+                    pageAspectRatios[i] = 2262f / 1600f
+                }
             }
         }
     }
 
-    fun saveCurrentPage() {
-        val pageIdx = currentPageIndex
-        val strokesToSave = canvasState.strokes.toList()
-        pageStrokesMap[pageIdx] = strokesToSave
-        scope.launch {
-            storage.savePageAnnotations(document.id, pageIdx, strokesToSave)
+    // Dynamically load/render PDF pages near current visible page
+    LaunchedEffect(currentPageIndex, pdfHelper, totalPages) {
+        val helper = pdfHelper ?: return@LaunchedEffect
+        val startPage = (currentPageIndex - 2).coerceAtLeast(0)
+        val endPage = (currentPageIndex + 2).coerceAtMost(totalPages - 1)
+
+        for (p in startPage..endPage) {
+            if (!pageBitmaps.containsKey(p) || pageBitmaps[p] == null) {
+                scope.launch {
+                    val bmp = helper.renderPage(p, 1600)
+                    if (bmp != null) {
+                        pageBitmaps[p] = bmp
+                    }
+                }
+            }
+        }
+
+        // Cache cleanup: remove bitmaps further than 4 pages away
+        val keysToRemove = pageBitmaps.keys.filter { kotlin.math.abs(it - currentPageIndex) > 4 }
+        for (k in keysToRemove) {
+            pageBitmaps.remove(k)
         }
     }
 
-    // Cleanup and save on screen exit
+    // Save all pages on screen exit
     DisposableEffect(Unit) {
         onDispose {
-            val lastPage = currentPageIndex
-            val lastStrokes = canvasState.strokes.toList()
-            pageStrokesMap[lastPage] = lastStrokes
             scope.launch {
-                storage.savePageAnnotations(document.id, lastPage, lastStrokes)
+                for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
+                    storage.savePageAnnotations(document.id, pageIdx, strokes)
+                }
             }
             pdfHelper?.close()
         }
     }
 
-    fun goToPage(targetIndex: Int) {
-        if (targetIndex == currentPageIndex || targetIndex !in 0 until totalPages) return
-        // 1. Immediately save current page in memory and storage
-        saveCurrentPage()
-        // 2. Switch page
+    fun saveAllPages() {
+        scope.launch {
+            for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
+                storage.savePageAnnotations(document.id, pageIdx, strokes)
+            }
+        }
+    }
+
+    fun scrollToPage(targetIndex: Int) {
+        if (targetIndex !in 0 until totalPages) return
         currentPageIndex = targetIndex
+        canvasState.activeStrokePageIndex = targetIndex
+
+        if (canvasState.isContinuousMode) {
+            // Calculate top position of target page
+            var targetY = 24f
+            for (i in 0 until targetIndex) {
+                val ratio = pageAspectRatios[i] ?: (2262f / 1600f)
+                targetY += 1600f * ratio + 48f
+            }
+            canvasState.panOffset = androidx.compose.ui.geometry.Offset(
+                x = canvasState.panOffset.x,
+                y = -targetY * canvasState.zoom + 20f
+            )
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // --- TOP TOOLBAR (Adaptive for Phone & Tablet) ---
+        // --- TOP TOOLBAR ---
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -218,7 +253,7 @@ fun NoteEditorScreen(
             shadowElevation = 4.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Tier 1: Title, Navigation, Undo/Redo & Actions
+                // Tier 1: Title, Page indicator, View Mode Toggle, Undo/Redo & Actions
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -226,7 +261,7 @@ fun NoteEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = {
-                        saveCurrentPage()
+                        saveAllPages()
                         onBack()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Slate900)
@@ -240,14 +275,43 @@ fun NoteEditorScreen(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Sayfa ${currentPageIndex + 1} / $totalPages",
+                            text = if (canvasState.isContinuousMode) {
+                                "Sayfa ${currentPageIndex + 1} / $totalPages • Dikey Akış (Alt alta)"
+                            } else {
+                                "Sayfa ${currentPageIndex + 1} / $totalPages • Tek Sayfa"
+                            },
                             style = MaterialTheme.typography.bodySmall.copy(color = Slate400, fontSize = 11.sp)
                         )
                     }
 
-                    // Undo & Redo
+                    // View Mode Toggle Button: Dikey Akış (Alt alta) vs Tek Sayfa
                     IconButton(
-                        onClick = { if (canvasState.canUndo) canvasState.undo() },
+                        onClick = {
+                            canvasState.isContinuousMode = !canvasState.isContinuousMode
+                            if (!canvasState.isContinuousMode) {
+                                canvasState.activeStrokePageIndex = currentPageIndex
+                            }
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (canvasState.isContinuousMode) Icons.Default.ViewAgenda else Icons.Default.Description,
+                            contentDescription = if (canvasState.isContinuousMode) "Dikey Akış (Alt Alta)" else "Tek Sayfa",
+                            tint = if (canvasState.isContinuousMode) BrandBlue else Slate700,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // Undo
+                    IconButton(
+                        onClick = {
+                            val modifiedPage = canvasState.undo()
+                            if (modifiedPage != null) {
+                                scope.launch {
+                                    storage.savePageAnnotations(document.id, modifiedPage, canvasState.getPageStrokes(modifiedPage))
+                                }
+                            }
+                        },
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
@@ -257,8 +321,17 @@ fun NoteEditorScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+
+                    // Redo
                     IconButton(
-                        onClick = { if (canvasState.canRedo) canvasState.redo() },
+                        onClick = {
+                            val modifiedPage = canvasState.redo()
+                            if (modifiedPage != null) {
+                                scope.launch {
+                                    storage.savePageAnnotations(document.id, modifiedPage, canvasState.getPageStrokes(modifiedPage))
+                                }
+                            }
+                        },
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
@@ -284,7 +357,13 @@ fun NoteEditorScreen(
 
                     // Clear Page
                     IconButton(
-                        onClick = { canvasState.clearPage() },
+                        onClick = {
+                            val targetPage = if (canvasState.isContinuousMode) currentPageIndex else canvasState.activeStrokePageIndex
+                            canvasState.clearPage(targetPage)
+                            scope.launch {
+                                storage.savePageAnnotations(document.id, targetPage, emptyList())
+                            }
+                        },
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
@@ -298,7 +377,7 @@ fun NoteEditorScreen(
 
                 HorizontalDivider(color = Slate100)
 
-                // Tier 2: Tools, Shapes, Colors, Thickness, Stylus Toggle (Scrollable for any screen size)
+                // Tier 2: Scrollable Tools (Hand/Pan, Pens, Shapes, Eraser, Colors, Thickness, Stylus Mode)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -307,47 +386,79 @@ fun NoteEditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Hand / Pan Tool (Scroll with single finger)
+                    ToolButton(
+                        icon = Icons.Default.PanTool,
+                        label = "Kaydır",
+                        isSelected = canvasState.isHandToolActive,
+                        onClick = {
+                            canvasState.isHandToolActive = !canvasState.isHandToolActive
+                        }
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .height(24.dp)
+                            .width(1.dp)
+                            .background(Slate200)
+                    )
+
                     // Pen Tools
                     ToolButton(
                         icon = Icons.Default.Edit,
                         label = "Tükenmez",
-                        isSelected = canvasState.activeTool == ToolType.PEN,
-                        onClick = { canvasState.activeTool = ToolType.PEN }
+                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.PEN,
+                        onClick = {
+                            canvasState.isHandToolActive = false
+                            canvasState.activeTool = ToolType.PEN
+                        }
                     )
                     ToolButton(
                         icon = Icons.Default.BorderColor,
                         label = "Dolma",
-                        isSelected = canvasState.activeTool == ToolType.FOUNTAIN,
-                        onClick = { canvasState.activeTool = ToolType.FOUNTAIN }
+                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.FOUNTAIN,
+                        onClick = {
+                            canvasState.isHandToolActive = false
+                            canvasState.activeTool = ToolType.FOUNTAIN
+                        }
                     )
                     ToolButton(
                         icon = Icons.Default.Brush,
                         label = "Fırça",
-                        isSelected = canvasState.activeTool == ToolType.BRUSH,
-                        onClick = { canvasState.activeTool = ToolType.BRUSH }
+                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.BRUSH,
+                        onClick = {
+                            canvasState.isHandToolActive = false
+                            canvasState.activeTool = ToolType.BRUSH
+                        }
                     )
                     ToolButton(
                         icon = Icons.Default.Highlight,
                         label = "Fosforlu",
-                        isSelected = canvasState.activeTool == ToolType.HIGHLIGHTER,
-                        onClick = { canvasState.activeTool = ToolType.HIGHLIGHTER }
+                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.HIGHLIGHTER,
+                        onClick = {
+                            canvasState.isHandToolActive = false
+                            canvasState.activeTool = ToolType.HIGHLIGHTER
+                        }
                     )
 
-                    // Shapes Tool Dropdown
-                    val isShapeActive = canvasState.isShapeTool(canvasState.activeTool)
+                    // Shapes Dropdown
+                    val isShapeActive = !canvasState.isHandToolActive && canvasState.isShapeTool(canvasState.activeTool)
                     Box {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (isShapeActive) BrandBlueLight else Color.Transparent)
-                                .clickable { showShapesMenu = true }
+                                .clickable {
+                                    canvasState.isHandToolActive = false
+                                    showShapesMenu = true
+                                }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = when (canvasState.activeTool) {
-                                    ToolType.SHAPE_LINE -> Icons.Default.ShowChart
-                                    ToolType.SHAPE_ARROW -> Icons.Default.ArrowForward
+                                    ToolType.SHAPE_LINE -> Icons.AutoMirrored.Filled.ShowChart
+                                    ToolType.SHAPE_ARROW -> Icons.AutoMirrored.Filled.ArrowForward
                                     ToolType.SHAPE_RECTANGLE -> Icons.Default.CropSquare
                                     ToolType.SHAPE_CIRCLE -> Icons.Default.RadioButtonUnchecked
                                     ToolType.SHAPE_TRIANGLE -> Icons.Default.ChangeHistory
@@ -379,16 +490,18 @@ fun NoteEditorScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("📏 Düz Çizgi") },
-                                leadingIcon = { Icon(Icons.Default.ShowChart, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null) },
                                 onClick = {
+                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_LINE
                                     showShapesMenu = false
                                 }
                             )
                             DropdownMenuItem(
                                 text = { Text("↗️ Ok / Vektör") },
-                                leadingIcon = { Icon(Icons.Default.ArrowForward, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) },
                                 onClick = {
+                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_ARROW
                                     showShapesMenu = false
                                 }
@@ -397,6 +510,7 @@ fun NoteEditorScreen(
                                 text = { Text("⬛ Dikdörtgen / Kutu") },
                                 leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
                                 onClick = {
+                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_RECTANGLE
                                     showShapesMenu = false
                                 }
@@ -405,6 +519,7 @@ fun NoteEditorScreen(
                                 text = { Text("⭕ Daire / Elips") },
                                 leadingIcon = { Icon(Icons.Default.RadioButtonUnchecked, contentDescription = null) },
                                 onClick = {
+                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_CIRCLE
                                     showShapesMenu = false
                                 }
@@ -413,6 +528,7 @@ fun NoteEditorScreen(
                                 text = { Text("🔺 Üçgen") },
                                 leadingIcon = { Icon(Icons.Default.ChangeHistory, contentDescription = null) },
                                 onClick = {
+                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_TRIANGLE
                                     showShapesMenu = false
                                 }
@@ -420,11 +536,15 @@ fun NoteEditorScreen(
                         }
                     }
 
+                    // Eraser Tool
                     ToolButton(
                         icon = Icons.Default.AutoFixHigh,
                         label = "Silgi",
-                        isSelected = canvasState.activeTool == ToolType.ERASER,
-                        onClick = { canvasState.activeTool = ToolType.ERASER }
+                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER,
+                        onClick = {
+                            canvasState.isHandToolActive = false
+                            canvasState.activeTool = ToolType.ERASER
+                        }
                     )
 
                     Box(
@@ -434,7 +554,7 @@ fun NoteEditorScreen(
                             .background(Slate200)
                     )
 
-                    // Color Chips & Palette Picker Trigger
+                    // Quick Palette Chips & Palette Trigger
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -454,7 +574,7 @@ fun NoteEditorScreen(
                             )
                         }
 
-                        // Open Full Palette Picker Button
+                        // Full Palette Picker Button
                         Box(
                             modifier = Modifier
                                 .size(28.dp)
@@ -479,7 +599,7 @@ fun NoteEditorScreen(
                             .background(Slate200)
                     )
 
-                    // Thickness button
+                    // Stroke Thickness Button
                     Box {
                         Button(
                             onClick = { showThicknessMenu = true },
@@ -517,7 +637,7 @@ fun NoteEditorScreen(
                             .background(Slate200)
                     )
 
-                    // Palm Rejection / Stylus Only Switch
+                    // Stylus / Palm Rejection Toggle
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -553,14 +673,30 @@ fun NoteEditorScreen(
         ) {
             TabletDrawingCanvas(
                 state = canvasState,
-                backgroundBitmap = currentBgBitmap,
+                backgroundBitmap = singleImageBitmap,
+                pageBitmaps = pageBitmaps,
                 template = document.defaultTemplate,
-                paperWidth = currentBgBitmap?.width?.toFloat() ?: 1600f,
-                paperHeight = currentBgBitmap?.height?.toFloat() ?: 2262f,
+                totalPages = totalPages,
+                paperWidth = 1600f,
+                paperHeight = 2262f,
+                pageAspectRatios = pageAspectRatios,
+                onVisiblePageChanged = { newVisiblePage ->
+                    currentPageIndex = newVisiblePage
+                    canvasState.activeStrokePageIndex = newVisiblePage
+                },
+                onStrokeFinished = { pageIdx ->
+                    scope.launch {
+                        storage.savePageAnnotations(
+                            document.id,
+                            pageIdx,
+                            canvasState.getPageStrokes(pageIdx)
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Zoom Floating Indicator
+            // Floating Zoom Indicator
             if (canvasState.zoom != 1.0f) {
                 Box(
                     modifier = Modifier
@@ -579,7 +715,7 @@ fun NoteEditorScreen(
                 }
             }
 
-            // Bottom Floating Page Navigation Controller
+            // Bottom Floating Page Controller
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -594,7 +730,7 @@ fun NoteEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = { goToPage(currentPageIndex - 1) },
+                        onClick = { scrollToPage(currentPageIndex - 1) },
                         enabled = currentPageIndex > 0
                     ) {
                         Icon(Icons.Default.ChevronLeft, contentDescription = "Önceki Sayfa")
@@ -607,13 +743,13 @@ fun NoteEditorScreen(
                     )
 
                     IconButton(
-                        onClick = { goToPage(currentPageIndex + 1) },
+                        onClick = { scrollToPage(currentPageIndex + 1) },
                         enabled = currentPageIndex < totalPages - 1
                     ) {
                         Icon(Icons.Default.ChevronRight, contentDescription = "Sonraki Sayfa")
                     }
 
-                    // For notebooks or extra pages, allow adding new page
+                    // Notebooks: Add Page Button
                     if (document.type == DocumentType.NOTEBOOK) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
@@ -621,7 +757,8 @@ fun NoteEditorScreen(
                                 scope.launch {
                                     val newCount = repo.incrementPageCount(document.id)
                                     totalPages = newCount
-                                    goToPage(newCount - 1)
+                                    pageAspectRatios[newCount - 1] = 2262f / 1600f
+                                    scrollToPage(newCount - 1)
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = BrandBlueLight),
