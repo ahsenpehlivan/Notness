@@ -42,8 +42,17 @@ class NotesRepository(
     private val _documents = MutableStateFlow<List<Document>>(emptyList())
     val documents: StateFlow<List<Document>> = _documents.asStateFlow()
 
+    private val prefs = context.getSharedPreferences("notsen_prefs", Context.MODE_PRIVATE)
+    private val _isAutoSyncEnabled = MutableStateFlow(prefs.getBoolean("auto_sync_enabled", true))
+    val isAutoSyncEnabled: StateFlow<Boolean> = _isAutoSyncEnabled.asStateFlow()
+
     init {
         loadData()
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_sync_enabled", enabled).apply()
+        _isAutoSyncEnabled.value = enabled
     }
 
     private fun loadData() {
@@ -168,5 +177,43 @@ class NotesRepository(
             if (it.id == docId) it.copy(folderId = newFolderId, updatedAt = System.currentTimeMillis()) else it
         }
         persistData()
+    }
+
+    suspend fun mergeRemoteFolders(remoteFolders: List<Folder>) = withContext(Dispatchers.IO) {
+        val current = _folders.value.toMutableList()
+        var changed = false
+        for (rf in remoteFolders) {
+            val idx = current.indexOfFirst { it.id == rf.id }
+            if (idx == -1) {
+                current.add(rf)
+                changed = true
+            } else if (rf.updatedAt > current[idx].updatedAt) {
+                current[idx] = rf
+                changed = true
+            }
+        }
+        if (changed) {
+            _folders.value = current
+            persistData()
+        }
+    }
+
+    suspend fun mergeRemoteDocs(remoteDocs: List<Document>) = withContext(Dispatchers.IO) {
+        val current = _documents.value.toMutableList()
+        var changed = false
+        for (rd in remoteDocs) {
+            val idx = current.indexOfFirst { it.id == rd.id }
+            if (idx == -1) {
+                current.add(rd)
+                changed = true
+            } else if (rd.updatedAt > current[idx].updatedAt) {
+                current[idx] = rd
+                changed = true
+            }
+        }
+        if (changed) {
+            _documents.value = current
+            persistData()
+        }
     }
 }

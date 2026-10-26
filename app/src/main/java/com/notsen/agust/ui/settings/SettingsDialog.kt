@@ -76,6 +76,7 @@ fun SettingsDialog(
     val syncState by syncManager.syncState.collectAsState()
     val folders by repo.folders.collectAsState()
     val docs by repo.documents.collectAsState()
+    val isAutoSyncEnabled by repo.isAutoSyncEnabled.collectAsState()
 
     var defaultTemplate by remember { mutableStateOf(PageTemplate.GRID) }
     var preferStylusOnly by remember { mutableStateOf(false) }
@@ -151,6 +152,38 @@ fun SettingsDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // Auto-sync Toggle Switch
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { repo.setAutoSyncEnabled(!isAutoSyncEnabled) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CloudSync,
+                        contentDescription = null,
+                        tint = BrandBlue,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Otomatik Bulut Yedekleme", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(
+                            "Notu kapattığında çizimleri ve başlıkları sessizce Supabase'e yedekler",
+                            fontSize = 12.sp,
+                            color = Slate400
+                        )
+                    }
+                    Switch(
+                        checked = isAutoSyncEnabled,
+                        onCheckedChange = { repo.setAutoSyncEnabled(it) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -177,10 +210,10 @@ fun SettingsDialog(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = when (syncState) {
-                                is SyncState.Syncing -> "⏳ Senkronize ediliyor..."
+                                is SyncState.Syncing -> "⏳ Senkronize ediliyor (Çizimler dahil)..."
                                 is SyncState.Success -> "✅ ${(syncState as SyncState.Success).message}"
                                 is SyncState.Error -> "⚠️ ${(syncState as SyncState.Error).error}"
-                                SyncState.Idle -> "💤 Beklemede (Yerel modda aktif)"
+                                SyncState.Idle -> "💤 Beklemede (${if (isAutoSyncEnabled) "Otomatik yedekleme açık" else "Manuel mod"})"
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -194,14 +227,16 @@ fun SettingsDialog(
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = {
-                                scope.launch { syncManager.syncAll(folders, docs) }
+                                scope.launch {
+                                    syncManager.syncAll(folders, docs, app.storageManager, repo)
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
                             modifier = Modifier.fillMaxWidth().height(36.dp)
                         ) {
                             Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Şimdi Buluta Yedekle", fontSize = 12.sp)
+                            Text("Şimdi Buluta Yedekle (Çizimler Dahil)", fontSize = 12.sp)
                         }
                     }
                 }
@@ -238,22 +273,28 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(color = Slate200)
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // About info
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Notsen Not v1.0.0 • Tablet & Telefon Uyumlu", fontSize = 11.sp, color = Slate400)
-                }
+                // Section: Hakkında
+                Text(
+                    text = "HAKKINDA",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Slate400,
+                        letterSpacing = 1.sp
+                    )
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Notsen Not (Tablet & Telefon)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Sürüm 1.0.0 • Offline-First + Supabase Cloud", fontSize = 12.sp, color = Slate400)
             }
         },
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = Slate900)
             ) {
-                Text("Tamam")
+                Text("Kapat")
             }
         }
     )

@@ -18,12 +18,25 @@ CREATE TABLE IF NOT EXISTS notsen_tablet_docs (
     updated_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)
 );
 
+-- Sayfa çizimlerini (kalem çizgileri, şekiller, silgi) saklayan tablo
+CREATE TABLE IF NOT EXISTS notsen_tablet_annotations (
+    id TEXT PRIMARY KEY, -- doc_id + "_p" + page_index
+    doc_id TEXT REFERENCES notsen_tablet_docs(id) ON DELETE CASCADE,
+    page_index INTEGER NOT NULL,
+    strokes_json TEXT NOT NULL DEFAULT '[]',
+    updated_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)
+);
+
 -- RLS (Row Level Security) - Geliştirme/test aşamasında anonim erişime izin ver
 ALTER TABLE notsen_tablet_folders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notsen_tablet_docs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notsen_tablet_annotations ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Allow public all on notsen_tablet_folders" ON notsen_tablet_folders
     FOR ALL USING (true) WITH CHECK (true);
 
 CREATE POLICY "Allow public all on notsen_tablet_docs" ON notsen_tablet_docs
+    FOR ALL USING (true) WITH CHECK (true);
+
+CREATE POLICY "Allow public all on notsen_tablet_annotations" ON notsen_tablet_annotations
     FOR ALL USING (true) WITH CHECK (true);

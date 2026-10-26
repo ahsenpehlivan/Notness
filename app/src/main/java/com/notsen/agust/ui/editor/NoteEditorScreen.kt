@@ -91,6 +91,7 @@ import com.notsen.agust.ui.theme.Slate200
 import com.notsen.agust.ui.theme.Slate400
 import com.notsen.agust.ui.theme.Slate700
 import com.notsen.agust.ui.theme.Slate900
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -203,12 +204,15 @@ fun NoteEditorScreen(
         }
     }
 
-    // Save all pages on screen exit
+    // Save all pages on screen exit, and auto-sync if enabled
     DisposableEffect(Unit) {
         onDispose {
-            scope.launch {
+            scope.launch(Dispatchers.IO) {
                 for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
                     storage.savePageAnnotations(document.id, pageIdx, strokes)
+                }
+                if (repo.isAutoSyncEnabled.value) {
+                    app.supabaseSyncManager.syncSingleDocument(document, storage)
                 }
             }
             pdfHelper?.close()
@@ -216,9 +220,12 @@ fun NoteEditorScreen(
     }
 
     fun saveAllPages() {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
                 storage.savePageAnnotations(document.id, pageIdx, strokes)
+            }
+            if (repo.isAutoSyncEnabled.value) {
+                app.supabaseSyncManager.syncSingleDocument(document, storage)
             }
         }
     }

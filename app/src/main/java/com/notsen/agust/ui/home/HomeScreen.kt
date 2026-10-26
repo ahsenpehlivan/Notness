@@ -147,6 +147,15 @@ fun HomeScreen(
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
+    val isAutoSyncEnabled by repo.isAutoSyncEnabled.collectAsState()
+
+    // Background auto-sync on app open
+    androidx.compose.runtime.LaunchedEffect(isAutoSyncEnabled) {
+        if (isAutoSyncEnabled) {
+            syncManager.syncAll(repo.folders.value, repo.documents.value, storageManager, repo)
+        }
+    }
+
     // Launchers for picking PDF and Image
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -235,7 +244,7 @@ fun HomeScreen(
                         onSelectFolder = { selectedFolderId = it },
                         onCreateFolder = { showCreateFolderDialog = true },
                         onOpenSettings = { showSettingsDialog = true },
-                        onSync = { scope.launch { syncManager.syncAll(folders, documents) } },
+                        onSync = { scope.launch { syncManager.syncAll(folders, documents, storageManager, repo) } },
                         onDeleteFolder = { fId -> scope.launch { repo.deleteFolder(fId) } }
                     )
                 }
@@ -285,7 +294,7 @@ fun HomeScreen(
                                 showSettingsDialog = true
                                 scope.launch { drawerState.close() }
                             },
-                            onSync = { scope.launch { syncManager.syncAll(folders, documents) } },
+                            onSync = { scope.launch { syncManager.syncAll(folders, documents, storageManager, repo) } },
                             onDeleteFolder = { fId -> scope.launch { repo.deleteFolder(fId) } }
                         )
                     }
