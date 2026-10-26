@@ -35,11 +35,12 @@ SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsI
 > **Önemli:** `local.properties` dosyasını okuyan `app/build.gradle.kts` bu değerleri `BuildConfig.SUPABASE_URL` ve `BuildConfig.SUPABASE_ANON_KEY` olarak APK'ya gömer. Bu dosya mevcut projedeyse dokunmana gerek yok.
 
 ### Supabase Tablo İzolasyonu
-Bu Supabase projesinde başka web uygulamaları da var. Bu uygulama **yalnızca şu iki izole tabloyu** kullanır:
-- `notsen_tablet_folders`
-- `notsen_tablet_docs`
+Bu Supabase projesinde başka web uygulamaları da var. Bu uygulama **yalnızca şu üç izole tabloyu** kullanır:
+- `notsen_tablet_folders` (Klasörler)
+- `notsen_tablet_docs` (Belge metadata'sı)
+- `notsen_tablet_annotations` (Sayfa çizimleri ve vektör vuruşları - JSON formatında)
 
-SQL kurulum betiği: `supabase_tablet_setup.sql` (proje kökünde).
+SQL kurulum betiği: `supabase_tablet_setup.sql` (proje kökünde). Bu SQL'in Supabase Dashboard > SQL Editor üzerinden çalıştırılmış olması gerekir.
 
 ---
 
