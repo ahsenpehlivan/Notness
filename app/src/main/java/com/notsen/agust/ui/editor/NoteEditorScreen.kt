@@ -45,6 +45,16 @@ import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.CleaningServices
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import com.notsen.agust.data.model.EraserMode
+import com.notsen.agust.data.model.PageTemplate
+import com.notsen.agust.engine.pdf.PdfExportHelper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -130,7 +140,11 @@ fun NoteEditorScreen(
 
     var showThicknessMenu by remember { mutableStateOf(false) }
     var showShapesMenu by remember { mutableStateOf(false) }
-    var showColorPicker by remember { mutableStateOf(false) }
+        var showColorPicker by remember { mutableStateOf(false) }
+    var showTemplateMenu by remember { mutableStateOf(false) }
+    var currentTemplate by remember { mutableStateOf(document.defaultTemplate) }
+    var isExporting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     // Load initial annotations for pages
     LaunchedEffect(document.id) {
@@ -362,6 +376,106 @@ fun NoteEditorScreen(
                         )
                     }
 
+                    // Template Selector Menu
+                    Box {
+                        IconButton(
+                            onClick = { showTemplateMenu = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.GridOn,
+                                contentDescription = "Sayfa Þablonu",
+                                tint = Slate700,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showTemplateMenu,
+                            onDismissRequest = { showTemplateMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(if (currentTemplate == PageTemplate.GRID) "? Kareli Kaðýt" else "Kareli Kaðýt") },
+                                onClick = {
+                                    currentTemplate = PageTemplate.GRID
+                                    showTemplateMenu = false
+                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.GRID) }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (currentTemplate == PageTemplate.LINED) "? Çizgili Kaðýt" else "Çizgili Kaðýt") },
+                                onClick = {
+                                    currentTemplate = PageTemplate.LINED
+                                    showTemplateMenu = false
+                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.LINED) }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (currentTemplate == PageTemplate.BLANK) "? Düz Beyaz" else "Düz Beyaz") },
+                                onClick = {
+                                    currentTemplate = PageTemplate.BLANK
+                                    showTemplateMenu = false
+                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.BLANK) }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (currentTemplate == PageTemplate.DOTTED) "? Noktalý Kaðýt" else "Noktalý Kaðýt") },
+                                onClick = {
+                                    currentTemplate = PageTemplate.DOTTED
+                                    showTemplateMenu = false
+                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.DOTTED) }
+                                }
+                            )
+                        }
+                    }
+
+                    // Export / Share PDF
+                    IconButton(
+                        onClick = {
+                            if (!isExporting) {
+                                isExporting = true
+                                scope.launch {
+                                    try {
+                                        Toast.makeText(context, "PDF hazýrlanýyor...", Toast.LENGTH_SHORT).show()
+                                        for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
+                                            storage.savePageAnnotations(document.id, pageIdx, strokes)
+                                        }
+                                        val exportedPdf = PdfExportHelper.exportDocumentWithAnnotations(
+                                            context = context,
+                                            document = document,
+                                            storageManager = storage,
+                                            totalPageCount = totalPages,
+                                            template = currentTemplate
+                                        )
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            exportedPdf
+                                        )
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/pdf"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Notu PDF Olarak Paylaþ"))
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
+                                        Toast.makeText(context, "PDF dýþa aktarma hatasý: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isExporting = false
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Share,
+                            contentDescription = "PDF Dýþa Aktar",
+                            tint = if (isExporting) BrandBlue else Slate700,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     // Clear Page
                     IconButton(
                         onClick = {
@@ -544,13 +658,20 @@ fun NoteEditorScreen(
                     }
 
                     // Eraser Tool
+                    // Eraser Tool with Stroke/Precision Toggle
+                    val isEraserActive = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER
                     ToolButton(
-                        icon = Icons.Default.AutoFixHigh,
-                        label = "Silgi",
-                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER,
+                        icon = if (canvasState.eraserMode == EraserMode.STROKE) Icons.Default.CleaningServices else Icons.Default.AutoFixHigh,
+                        label = if (canvasState.eraserMode == EraserMode.STROKE) "Çizgi Silgi" else "Alan Silgi",
+                        isSelected = isEraserActive,
                         onClick = {
-                            canvasState.isHandToolActive = false
-                            canvasState.activeTool = ToolType.ERASER
+                            if (isEraserActive) {
+                                // Toggle between stroke eraser and precision eraser
+                                canvasState.eraserMode = if (canvasState.eraserMode == EraserMode.STROKE) EraserMode.PRECISION else EraserMode.STROKE
+                            } else {
+                                canvasState.isHandToolActive = false
+                                canvasState.activeTool = ToolType.ERASER
+                            }
                         }
                     )
 
@@ -682,7 +803,7 @@ fun NoteEditorScreen(
                 state = canvasState,
                 backgroundBitmap = singleImageBitmap,
                 pageBitmaps = pageBitmaps,
-                template = document.defaultTemplate,
+                template = currentTemplate,
                 totalPages = totalPages,
                 paperWidth = 1600f,
                 paperHeight = 2262f,

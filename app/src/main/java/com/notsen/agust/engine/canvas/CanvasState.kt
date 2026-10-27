@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.notsen.agust.data.model.DrawingStroke
 import com.notsen.agust.data.model.StrokePoint
+import com.notsen.agust.data.model.EraserMode
 import com.notsen.agust.data.model.ToolType
 import java.util.UUID
 import kotlin.math.hypot
@@ -47,9 +48,10 @@ class CanvasState(
     var activeColor by mutableStateOf(Color(0xFF0F172A)) // Slate 900
     var strokeWidth by mutableStateOf(3.5f)
     var highlighterWidth by mutableStateOf(24f)
-    var eraserWidth by mutableStateOf(20f)
+        var eraserWidth by mutableStateOf(20f)
+    var eraserMode by mutableStateOf(EraserMode.STROKE)
 
-    var stylusOnlyMode by mutableStateOf(false)
+    var stylusOnlyMode by mutableStateOf(true)
 
     var zoom by mutableFloatStateOf(1.0f)
     var panOffset by mutableStateOf(Offset.Zero)
@@ -176,7 +178,11 @@ class CanvasState(
         val list = pageStrokesMap[pageIndex] ?: return
         if (list.isEmpty()) return
 
-        val threshold = (eraserWidth * 1.5f).coerceAtLeast(24f)
+                val threshold = if (eraserMode == EraserMode.STROKE) {
+            (eraserWidth * 1.5f).coerceAtLeast(24f)
+        } else {
+            (eraserWidth * 0.8f).coerceAtLeast(14f)
+        }
         val toRemove = mutableListOf<DrawingStroke>()
 
         for (stroke in list) {

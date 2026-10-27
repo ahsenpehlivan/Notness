@@ -18,6 +18,12 @@ enum class ToolType {
 }
 
 @Serializable
+enum class EraserMode {
+    STROKE,           // Çizgi Silgisi (Vurulan çizgiyi bir kerede tamamen siler)
+    PRECISION         // Hassas / Alan Silgisi (Dokunulan yarıçapı temizler)
+}
+
+@Serializable
 data class StrokePoint(
     val x: Float,
     val y: Float,

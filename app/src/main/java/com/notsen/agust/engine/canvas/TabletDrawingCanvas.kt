@@ -165,11 +165,22 @@ fun TabletDrawingCanvas(
                 }
 
                 val toolType = motionEvent.getToolType(0)
-                val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
+                                val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
                                toolType == MotionEvent.TOOL_TYPE_ERASER
+                val isEraserHardware = toolType == MotionEvent.TOOL_TYPE_ERASER
 
                 // If hand tool is active OR (stylus-only mode active and user touches with finger), pan/scroll
+                                // Stylus or finger detection
                 val shouldPan = state.isHandToolActive || (state.stylusOnlyMode && !isStylus)
+
+                // PALM REJECTION: If user is drawing with stylus, ignore finger touches (size > 0.45 or tool_type_finger while stylus was recently active)
+                if (state.stylusOnlyMode && !isStylus && !state.isHandToolActive && motionEvent.actionMasked == MotionEvent.ACTION_DOWN) {
+                    // Check if touch area is large like palm
+                    val touchSize = motionEvent.getSize(0)
+                    if (touchSize > 0.5f) {
+                        return@pointerInteropFilter true // Swallow palm touch
+                    }
+                }
 
                 if (shouldPan) {
                     when (motionEvent.actionMasked) {
@@ -223,14 +234,14 @@ fun TabletDrawingCanvas(
 
                 when (motionEvent.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        if (state.activeTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                        if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
                             state.startEraserGesture(targetPageIndex, localPoint)
                         } else {
                             state.startStroke(targetPageIndex, localPoint)
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (state.activeTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                        if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
                             state.eraseAt(targetPageIndex, localPoint)
                         } else {
                             // If drawing was in progress on a specific page, keep stroke attached to that page
@@ -244,7 +255,7 @@ fun TabletDrawingCanvas(
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (state.activeTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                        if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
                             val modifiedPage = state.endEraserGesture()
                             if (modifiedPage != null) {
                                 onStrokeFinished?.invoke(modifiedPage)
@@ -325,8 +336,12 @@ fun TabletDrawingCanvas(
 
                             // 3. Draw completed strokes for this page
                             translate(left = 0f, top = pageTop) {
-                                val pageStrokes = state.getPageStrokes(pageIdx)
-                                for (stroke in pageStrokes) {
+                                                                val pageStrokes = state.getPageStrokes(pageIdx)
+                                val (highlighters, normalStrokes) = pageStrokes.partition { it.tool == ToolType.HIGHLIGHTER }
+                                for (stroke in highlighters) {
+                                    drawStroke(this, stroke)
+                                }
+                                for (stroke in normalStrokes) {
                                     drawStroke(this, stroke)
                                 }
 
@@ -368,8 +383,12 @@ fun TabletDrawingCanvas(
                             )
                         }
 
-                        val pageStrokes = state.getPageStrokes(currentIdx)
-                        for (stroke in pageStrokes) {
+                                                val pageStrokes = state.getPageStrokes(currentIdx)
+                        val (highlighters, normalStrokes) = pageStrokes.partition { it.tool == ToolType.HIGHLIGHTER }
+                        for (stroke in highlighters) {
+                            drawStroke(this, stroke)
+                        }
+                        for (stroke in normalStrokes) {
                             drawStroke(this, stroke)
                         }
 

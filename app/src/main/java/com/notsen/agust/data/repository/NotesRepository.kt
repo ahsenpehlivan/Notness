@@ -151,6 +151,13 @@ class NotesRepository(
         persistData()
     }
 
+        suspend fun updateDocumentTemplate(docId: String, template: com.notsen.agust.data.model.PageTemplate) {
+        _documents.value = _documents.value.map {
+            if (it.id == docId) it.copy(defaultTemplate = template, updatedAt = System.currentTimeMillis()) else it
+        }
+        persistData()
+    }
+
     suspend fun incrementPageCount(docId: String): Int {
         var newCount = 1
         _documents.value = _documents.value.map {
