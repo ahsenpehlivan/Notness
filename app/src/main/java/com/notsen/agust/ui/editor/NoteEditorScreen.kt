@@ -108,7 +108,7 @@ import java.io.File
 val QuickPaletteColors = listOf(
     Color(0xFF0F172A), // Black / Slate 900
     Color(0xFF1E40AF), // Deep Blue
-    Color(0xFFDC2626), // Crimson Red
+    Color(0xFFE63946), // Notsen Mercan Kýrmýzýsý
     Color(0xFF16A34A), // Green
     Color(0xFF9333EA), // Purple
     Color(0xFFEA580C), // Orange
@@ -269,9 +269,7 @@ fun NoteEditorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .zIndex(10f),
-            color = Color.White,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Tier 1: Title, Page indicator, View Mode Toggle, Undo/Redo & Actions
@@ -848,8 +846,7 @@ fun NoteEditorScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 20.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = Color.White,
+                shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 6.dp,
                 tonalElevation = 3.dp
             ) {

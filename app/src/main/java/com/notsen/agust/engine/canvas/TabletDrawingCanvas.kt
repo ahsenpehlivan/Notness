@@ -3,6 +3,7 @@ package com.notsen.agust.engine.canvas
 import android.graphics.Bitmap
 import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,7 +100,7 @@ fun TabletDrawingCanvas(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(Color(0xFFE2E8F0)) // Background surrounding the paper (Slate 200)
+            .background(MaterialTheme.colorScheme.background) // Background surrounding the paper (Matches Notsen Theme)
             .onSizeChanged { size ->
                 canvasWidth = size.width.toFloat()
                 canvasHeight = size.height.toFloat()

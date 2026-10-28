@@ -19,14 +19,17 @@ import androidx.compose.ui.Modifier
 import com.notsen.agust.data.model.Document
 import com.notsen.agust.ui.editor.NoteEditorScreen
 import com.notsen.agust.ui.home.HomeScreen
+import androidx.compose.runtime.collectAsState
 import com.notsen.agust.ui.theme.NotsenAgustTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            NotsenAgustTheme {
+                setContent {
+            val app = NotsenApplication.instance
+            val themeId by app.notesRepository.themeId.collectAsState()
+            NotsenAgustTheme(themeId = themeId) {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()

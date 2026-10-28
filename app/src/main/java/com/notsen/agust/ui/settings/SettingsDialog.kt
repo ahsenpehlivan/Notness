@@ -54,6 +54,8 @@ import com.notsen.agust.BuildConfig
 import com.notsen.agust.NotsenApplication
 import com.notsen.agust.data.model.PageTemplate
 import com.notsen.agust.data.repository.SyncState
+import androidx.compose.material.icons.filled.Palette
+import com.notsen.agust.ui.theme.NotsenThemeId
 import com.notsen.agust.ui.theme.BrandBlue
 import com.notsen.agust.ui.theme.BrandBlueLight
 import com.notsen.agust.ui.theme.EmeraldGreen
@@ -76,7 +78,8 @@ fun SettingsDialog(
     val syncState by syncManager.syncState.collectAsState()
     val folders by repo.folders.collectAsState()
     val docs by repo.documents.collectAsState()
-    val isAutoSyncEnabled by repo.isAutoSyncEnabled.collectAsState()
+        val isAutoSyncEnabled by repo.isAutoSyncEnabled.collectAsState()
+    val currentThemeId by repo.themeId.collectAsState()
 
     var defaultTemplate by remember { mutableStateOf(PageTemplate.GRID) }
     var preferStylusOnly by remember { mutableStateOf(false) }
@@ -97,6 +100,68 @@ fun SettingsDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
+                // Section: Tema & Görünüm (Notsen Design System)
+                Text(
+                    text = "NOTSEN TEMA & GÖRÜNÜM",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Slate400,
+                        letterSpacing = 1.sp
+                    )
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "Marka Temasý ()",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NotsenThemeId.values().take(4).forEach { themeOption ->
+                            val isSelected = currentThemeId == themeOption
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(themeOption.bgPrimary)
+                                    .clickable { repo.setThemeId(themeOption) }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(themeOption.accentPrimary)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = themeOption.name.take(4),
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) themeOption.accentPrimary else themeOption.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = Slate200)
+                Spacer(modifier = Modifier.height(16.dp))
                 // Section: Ã‡izim & Kalem
                 Text(
                     text = "Ã‡Ä°ZÄ°M VE DEFTER",

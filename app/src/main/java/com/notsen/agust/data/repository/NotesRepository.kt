@@ -43,6 +43,20 @@ class NotesRepository(
     val documents: StateFlow<List<Document>> = _documents.asStateFlow()
 
     private val prefs = context.getSharedPreferences("notsen_prefs", Context.MODE_PRIVATE)
+        private val _themeId = MutableStateFlow(
+        try {
+            com.notsen.agust.ui.theme.NotsenThemeId.valueOf(prefs.getString("selected_theme", "CHARCOAL") ?: "CHARCOAL")
+        } catch (e: Exception) {
+            com.notsen.agust.ui.theme.NotsenThemeId.CHARCOAL
+        }
+    )
+    val themeId: StateFlow<com.notsen.agust.ui.theme.NotsenThemeId> = _themeId.asStateFlow()
+
+    fun setThemeId(theme: com.notsen.agust.ui.theme.NotsenThemeId) {
+        prefs.edit().putString("selected_theme", theme.name).apply()
+        _themeId.value = theme
+    }
+
     private val _isAutoSyncEnabled = MutableStateFlow(prefs.getBoolean("auto_sync_enabled", true))
     val isAutoSyncEnabled: StateFlow<Boolean> = _isAutoSyncEnabled.asStateFlow()
 
