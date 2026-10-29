@@ -1,12 +1,13 @@
 package com.notsen.agust.ui.editor
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,27 +36,20 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.CleaningServices
-import android.content.Intent
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
-import com.notsen.agust.data.model.EraserMode
-import com.notsen.agust.data.model.PageTemplate
-import com.notsen.agust.engine.pdf.PdfExportHelper
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -82,39 +77,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.FileProvider
 import com.notsen.agust.NotsenApplication
 import com.notsen.agust.data.model.Document
 import com.notsen.agust.data.model.DocumentType
+import com.notsen.agust.data.model.EraserMode
+import com.notsen.agust.data.model.PageTemplate
 import com.notsen.agust.data.model.ToolType
 import com.notsen.agust.engine.canvas.CanvasState
 import com.notsen.agust.engine.canvas.TabletDrawingCanvas
+import com.notsen.agust.engine.pdf.PdfExportHelper
 import com.notsen.agust.engine.pdf.PdfRendererHelper
 import com.notsen.agust.ui.components.ColorPickerDialog
-import com.notsen.agust.ui.theme.BrandBlue
-import com.notsen.agust.ui.theme.BrandBlueLight
-import com.notsen.agust.ui.theme.Slate100
-import com.notsen.agust.ui.theme.Slate200
-import com.notsen.agust.ui.theme.Slate400
-import com.notsen.agust.ui.theme.Slate700
-import com.notsen.agust.ui.theme.Slate900
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
 val QuickPaletteColors = listOf(
-    Color(0xFF0F172A), // Black / Slate 900
-    Color(0xFF1E40AF), // Deep Blue
-    Color(0xFFE63946), // Notsen Mercan K�rm�z�s�
-    Color(0xFF16A34A), // Green
-    Color(0xFF9333EA), // Purple
-    Color(0xFFEA580C), // Orange
-    Color(0xFFFACC15), // Highlighter Yellow
-    Color(0xFF4ADE80), // Highlighter Light Green
-    Color(0xFFF472B6)  // Highlighter Pink
+    Color(0xFF0F172A), // Klasik Siyah
+    Color(0xFFE63946), // Notsen Mercan Kırmızısı
+    Color(0xFF2563EB), // Mavi
+    Color(0xFF16A34A), // Yeşil
+    Color(0xFF9333EA), // Mor
+    Color(0xFFEA580C), // Turuncu
+    Color(0xFFFACC15), // Fosforlu Sarı
+    Color(0xFF4ADE80), // Fosforlu Yeşil
+    Color(0xFFF472B6)  // Fosforlu Pembe
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,6 +120,7 @@ fun NoteEditorScreen(
     val storage = app.storageManager
     val repo = app.notesRepository
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var currentPageIndex by remember { mutableIntStateOf(0) }
     var totalPages by remember { mutableIntStateOf(document.pageCount.coerceAtLeast(1)) }
@@ -140,11 +134,10 @@ fun NoteEditorScreen(
 
     var showThicknessMenu by remember { mutableStateOf(false) }
     var showShapesMenu by remember { mutableStateOf(false) }
-        var showColorPicker by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(false) }
     var showTemplateMenu by remember { mutableStateOf(false) }
     var currentTemplate by remember { mutableStateOf(document.defaultTemplate) }
     var isExporting by remember { mutableStateOf(false) }
-    val context = LocalContext.current
 
     // Load initial annotations for pages
     LaunchedEffect(document.id) {
@@ -186,7 +179,6 @@ fun NoteEditorScreen(
                 }
             }
             DocumentType.NOTEBOOK -> {
-                // Default A4 ratio for notebook
                 for (i in 0 until totalPages) {
                     pageAspectRatios[i] = 2262f / 1600f
                 }
@@ -194,7 +186,7 @@ fun NoteEditorScreen(
         }
     }
 
-    // Dynamically load/render PDF pages near current visible page
+    // Dynamically load PDF pages near visible page
     LaunchedEffect(currentPageIndex, pdfHelper, totalPages) {
         val helper = pdfHelper ?: return@LaunchedEffect
         val startPage = (currentPageIndex - 2).coerceAtLeast(0)
@@ -211,7 +203,6 @@ fun NoteEditorScreen(
             }
         }
 
-        // Cache cleanup: remove bitmaps further than 4 pages away
         val keysToRemove = pageBitmaps.keys.filter { kotlin.math.abs(it - currentPageIndex) > 4 }
         for (k in keysToRemove) {
             pageBitmaps.remove(k)
@@ -250,7 +241,6 @@ fun NoteEditorScreen(
         canvasState.activeStrokePageIndex = targetIndex
 
         if (canvasState.isContinuousMode) {
-            // Calculate top position of target page
             var targetY = 24f
             for (i in 0 until targetIndex) {
                 val ratio = pageAspectRatios[i] ?: (2262f / 1600f)
@@ -269,41 +259,46 @@ fun NoteEditorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .zIndex(10f),
-            color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Tier 1: Title, Page indicator, View Mode Toggle, Undo/Redo & Actions
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = {
                         saveAllPages()
                         onBack()
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Slate900)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Geri",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
 
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
                         Text(
                             text = document.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = Slate900),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (canvasState.isContinuousMode) {
-                                "Sayfa ${currentPageIndex + 1} / $totalPages • Dikey Akış (Alt alta)"
-                            } else {
-                                "Sayfa ${currentPageIndex + 1} / $totalPages • Tek Sayfa"
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(color = Slate400, fontSize = 11.sp)
+                            text = "Sayfa ${currentPageIndex + 1} / $totalPages",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
                         )
                     }
 
-                    // View Mode Toggle Button: Dikey Akış (Alt alta) vs Tek Sayfa
+                    // View Mode Toggle Button
                     IconButton(
                         onClick = {
                             canvasState.isContinuousMode = !canvasState.isContinuousMode
@@ -315,8 +310,8 @@ fun NoteEditorScreen(
                     ) {
                         Icon(
                             imageVector = if (canvasState.isContinuousMode) Icons.Default.ViewAgenda else Icons.Default.Description,
-                            contentDescription = if (canvasState.isContinuousMode) "Dikey Akış (Alt Alta)" else "Tek Sayfa",
-                            tint = if (canvasState.isContinuousMode) BrandBlue else Slate700,
+                            contentDescription = if (canvasState.isContinuousMode) "Dikey Akış" else "Tek Sayfa",
+                            tint = if (canvasState.isContinuousMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -336,7 +331,7 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.Undo,
                             contentDescription = "Geri Al",
-                            tint = if (canvasState.canUndo) Slate900 else Slate400.copy(alpha = 0.4f),
+                            tint = if (canvasState.canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -356,7 +351,7 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.Redo,
                             contentDescription = "İleri Al",
-                            tint = if (canvasState.canRedo) Slate900 else Slate400.copy(alpha = 0.4f),
+                            tint = if (canvasState.canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -369,7 +364,7 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.Default.RestartAlt,
                             contentDescription = "Yakınlaştırmayı Sıfırla",
-                            tint = Slate700,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -382,8 +377,8 @@ fun NoteEditorScreen(
                         ) {
                             Icon(
                                 Icons.Default.GridOn,
-                                contentDescription = "Sayfa �ablonu",
-                                tint = Slate700,
+                                contentDescription = "Sayfa Şablonu",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -393,7 +388,7 @@ fun NoteEditorScreen(
                             onDismissRequest = { showTemplateMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.GRID) "? Kareli Ka��t" else "Kareli Ka��t") },
+                                text = { Text(if (currentTemplate == PageTemplate.GRID) "✓ Kareli Kağıt" else "Kareli Kağıt") },
                                 onClick = {
                                     currentTemplate = PageTemplate.GRID
                                     showTemplateMenu = false
@@ -401,7 +396,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.LINED) "? �izgili Ka��t" else "�izgili Ka��t") },
+                                text = { Text(if (currentTemplate == PageTemplate.LINED) "✓ Çizgili Kağıt" else "Çizgili Kağıt") },
                                 onClick = {
                                     currentTemplate = PageTemplate.LINED
                                     showTemplateMenu = false
@@ -409,7 +404,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.BLANK) "? D�z Beyaz" else "D�z Beyaz") },
+                                text = { Text(if (currentTemplate == PageTemplate.BLANK) "✓ Düz Beyaz" else "Düz Beyaz") },
                                 onClick = {
                                     currentTemplate = PageTemplate.BLANK
                                     showTemplateMenu = false
@@ -417,7 +412,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.DOTTED) "? Noktal� Ka��t" else "Noktal� Ka��t") },
+                                text = { Text(if (currentTemplate == PageTemplate.DOTTED) "✓ Noktalı Kağıt" else "Noktalı Kağıt") },
                                 onClick = {
                                     currentTemplate = PageTemplate.DOTTED
                                     showTemplateMenu = false
@@ -434,7 +429,7 @@ fun NoteEditorScreen(
                                 isExporting = true
                                 scope.launch {
                                     try {
-                                        Toast.makeText(context, "PDF haz�rlan�yor...", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "PDF hazırlanıyor...", Toast.LENGTH_SHORT).show()
                                         for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
                                             storage.savePageAnnotations(document.id, pageIdx, strokes)
                                         }
@@ -455,10 +450,10 @@ fun NoteEditorScreen(
                                             putExtra(Intent.EXTRA_STREAM, uri)
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
-                                        context.startActivity(Intent.createChooser(shareIntent, "Notu PDF Olarak Payla�"))
+                                        context.startActivity(Intent.createChooser(shareIntent, "Notu PDF Olarak Paylaş"))
                                     } catch (e: Exception) {
                                         e.printStackTrace()
-                                        Toast.makeText(context, "PDF d��a aktarma hatas�: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, "Dışa aktarma hatası: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                                     } finally {
                                         isExporting = false
                                     }
@@ -469,11 +464,12 @@ fun NoteEditorScreen(
                     ) {
                         Icon(
                             Icons.Default.Share,
-                            contentDescription = "PDF D��a Aktar",
-                            tint = if (isExporting) BrandBlue else Slate700,
+                            contentDescription = "PDF Paylaş",
+                            tint = if (isExporting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
+
                     // Clear Page
                     IconButton(
                         onClick = {
@@ -488,13 +484,13 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.Default.DeleteSweep,
                             contentDescription = "Sayfayı Temizle",
-                            tint = Color.Red.copy(alpha = 0.8f),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = Slate100)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 // Tier 2: Scrollable Tools (Hand/Pan, Pens, Shapes, Eraser, Colors, Thickness, Stylus Mode)
                 Row(
@@ -505,7 +501,7 @@ fun NoteEditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Hand / Pan Tool (Scroll with single finger)
+                    // Hand / Pan Tool
                     ToolButton(
                         icon = Icons.Default.PanTool,
                         label = "Kaydır",
@@ -519,7 +515,7 @@ fun NoteEditorScreen(
                         modifier = Modifier
                             .height(24.dp)
                             .width(1.dp)
-                            .background(Slate200)
+                            .background(MaterialTheme.colorScheme.outline)
                     )
 
                     // Pen Tools
@@ -566,7 +562,10 @@ fun NoteEditorScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isShapeActive) BrandBlueLight else Color.Transparent)
+                                .background(
+                                    if (isShapeActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                    else Color.Transparent
+                                )
                                 .clickable {
                                     canvasState.isHandToolActive = false
                                     showShapesMenu = true
@@ -584,7 +583,7 @@ fun NoteEditorScreen(
                                     else -> Icons.Default.Category
                                 },
                                 contentDescription = "Şekiller",
-                                tint = if (isShapeActive) BrandBlue else Slate700,
+                                tint = if (isShapeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -599,7 +598,7 @@ fun NoteEditorScreen(
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = if (isShapeActive) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isShapeActive) BrandBlue else Slate700
+                                color = if (isShapeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
@@ -608,7 +607,7 @@ fun NoteEditorScreen(
                             onDismissRequest = { showShapesMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("📏 Düz Çizgi") },
+                                text = { Text("Düz Çizgi") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null) },
                                 onClick = {
                                     canvasState.isHandToolActive = false
@@ -617,7 +616,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("↗️ Ok / Vektör") },
+                                text = { Text("Ok") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) },
                                 onClick = {
                                     canvasState.isHandToolActive = false
@@ -626,7 +625,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("⬛ Dikdörtgen / Kutu") },
+                                text = { Text("Dikdörtgen") },
                                 leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
                                 onClick = {
                                     canvasState.isHandToolActive = false
@@ -635,7 +634,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("⭕ Daire / Elips") },
+                                text = { Text("Daire") },
                                 leadingIcon = { Icon(Icons.Default.RadioButtonUnchecked, contentDescription = null) },
                                 onClick = {
                                     canvasState.isHandToolActive = false
@@ -644,7 +643,7 @@ fun NoteEditorScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("🔺 Üçgen") },
+                                text = { Text("Üçgen") },
                                 leadingIcon = { Icon(Icons.Default.ChangeHistory, contentDescription = null) },
                                 onClick = {
                                     canvasState.isHandToolActive = false
@@ -655,16 +654,14 @@ fun NoteEditorScreen(
                         }
                     }
 
-                    // Eraser Tool
                     // Eraser Tool with Stroke/Precision Toggle
                     val isEraserActive = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER
                     ToolButton(
                         icon = if (canvasState.eraserMode == EraserMode.STROKE) Icons.Default.CleaningServices else Icons.Default.AutoFixHigh,
-                        label = if (canvasState.eraserMode == EraserMode.STROKE) "�izgi Silgi" else "Alan Silgi",
+                        label = if (canvasState.eraserMode == EraserMode.STROKE) "Çizgi Silgi" else "Alan Silgi",
                         isSelected = isEraserActive,
                         onClick = {
                             if (isEraserActive) {
-                                // Toggle between stroke eraser and precision eraser
                                 canvasState.eraserMode = if (canvasState.eraserMode == EraserMode.STROKE) EraserMode.PRECISION else EraserMode.STROKE
                             } else {
                                 canvasState.isHandToolActive = false
@@ -677,7 +674,7 @@ fun NoteEditorScreen(
                         modifier = Modifier
                             .height(24.dp)
                             .width(1.dp)
-                            .background(Slate200)
+                            .background(MaterialTheme.colorScheme.outline)
                     )
 
                     // Quick Palette Chips & Palette Trigger
@@ -694,8 +691,8 @@ fun NoteEditorScreen(
                                     .background(col)
                                     .clickable { canvasState.activeColor = col }
                                     .then(
-                                        if (isSelected) Modifier.border(2.5.dp, BrandBlue, CircleShape)
-                                        else Modifier.border(1.dp, Slate200, CircleShape)
+                                        if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                        else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                     )
                             )
                         }
@@ -705,14 +702,14 @@ fun NoteEditorScreen(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(Slate100)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { showColorPicker = true },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Palette,
                                 contentDescription = "Tüm Renkler",
-                                tint = Slate900,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -722,20 +719,23 @@ fun NoteEditorScreen(
                         modifier = Modifier
                             .height(24.dp)
                             .width(1.dp)
-                            .background(Slate200)
+                            .background(MaterialTheme.colorScheme.outline)
                     )
 
                     // Stroke Thickness Button
                     Box {
                         Button(
                             onClick = { showThicknessMenu = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Slate100),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            shape = RoundedCornerShape(8.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(
                                 text = "${canvasState.strokeWidth.toInt()}px Kalınlık",
-                                color = Slate900,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -760,7 +760,7 @@ fun NoteEditorScreen(
                         modifier = Modifier
                             .height(24.dp)
                             .width(1.dp)
-                            .background(Slate200)
+                            .background(MaterialTheme.colorScheme.outline)
                     )
 
                     // Stylus / Palm Rejection Toggle
@@ -768,14 +768,17 @@ fun NoteEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (canvasState.stylusOnlyMode) BrandBlueLight else Slate100)
+                            .background(
+                                if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
                             .clickable { canvasState.stylusOnlyMode = !canvasState.stylusOnlyMode }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Icon(
                             imageVector = if (canvasState.stylusOnlyMode) Icons.Default.PanTool else Icons.Default.Gesture,
                             contentDescription = null,
-                            tint = if (canvasState.stylusOnlyMode) BrandBlue else Slate700,
+                            tint = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -783,7 +786,7 @@ fun NoteEditorScreen(
                             text = if (canvasState.stylusOnlyMode) "Stylus Modu (Aktif)" else "Parmakla Çiz",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (canvasState.stylusOnlyMode) BrandBlue else Slate700
+                            color = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -846,9 +849,11 @@ fun NoteEditorScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 20.dp),
-                shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
-                tonalElevation = 3.dp
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 4.dp,
+                tonalElevation = 2.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -858,12 +863,17 @@ fun NoteEditorScreen(
                         onClick = { scrollToPage(currentPageIndex - 1) },
                         enabled = currentPageIndex > 0
                     ) {
-                        Icon(Icons.Default.ChevronLeft, contentDescription = "Önceki Sayfa")
+                        Icon(
+                            Icons.Default.ChevronLeft,
+                            contentDescription = "Önceki Sayfa",
+                            tint = if (currentPageIndex > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                        )
                     }
 
                     Text(
                         text = "${currentPageIndex + 1} / $totalPages",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 8.dp)
                     )
 
@@ -871,7 +881,11 @@ fun NoteEditorScreen(
                         onClick = { scrollToPage(currentPageIndex + 1) },
                         enabled = currentPageIndex < totalPages - 1
                     ) {
-                        Icon(Icons.Default.ChevronRight, contentDescription = "Sonraki Sayfa")
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = "Sonraki Sayfa",
+                            tint = if (currentPageIndex < totalPages - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                        )
                     }
 
                     // Notebooks: Add Page Button
@@ -886,13 +900,16 @@ fun NoteEditorScreen(
                                     scrollToPage(newCount - 1)
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlueLight),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            ),
+                            shape = RoundedCornerShape(8.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Yeni Sayfa", color = BrandBlue, fontSize = 12.sp)
+                            Text("Yeni Sayfa", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -921,7 +938,10 @@ private fun ToolButton(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isSelected) BrandBlueLight else Color.Transparent)
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                else Color.Transparent
+            )
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -929,7 +949,7 @@ private fun ToolButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (isSelected) BrandBlue else Slate700,
+            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
@@ -937,7 +957,7 @@ private fun ToolButton(
             text = label,
             fontSize = 12.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            color = if (isSelected) BrandBlue else Slate700
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

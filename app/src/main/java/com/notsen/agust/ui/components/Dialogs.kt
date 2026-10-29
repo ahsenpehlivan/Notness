@@ -13,19 +13,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,63 +40,89 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.notsen.agust.data.model.Folder
 import com.notsen.agust.data.model.PageTemplate
-import com.notsen.agust.ui.theme.BrandBlue
-import com.notsen.agust.ui.theme.Slate700
-import com.notsen.agust.ui.theme.Slate900
 
-val FolderColorOptions = listOf(
-    0xFF2563EB, // Blue
-    0xFF059669, // Emerald Green
-    0xFFD97706, // Amber
-    0xFFE11D48, // Rose Red
-    0xFF7C3AED, // Violet
-    0xFF0D9488, // Teal
-    0xFF475569  // Slate
+private val FolderPresetColors = listOf(
+    Color(0xFFE63946), // Notsen Mercan
+    Color(0xFF2563EB), // Mavi
+    Color(0xFF10B981), // Zümrüt
+    Color(0xFFF59E0B), // Kehribar
+    Color(0xFFA855F7), // Mor
+    Color(0xFFEC4899), // Pembe
+    Color(0xFF64748B)  // Arduvaz
 )
 
 @Composable
 fun CreateFolderDialog(
     onDismiss: () -> Unit,
-    onConfirm: (name: String, colorHex: Long) -> Unit
+    onCreate: (name: String, colorHex: Long) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableLongStateOf(FolderColorOptions.first()) }
+    var folderName by remember { mutableStateOf("") }
+    var selectedColor by remember { mutableStateOf(FolderPresetColors[0]) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Yeni Klasör Oluştur", style = MaterialTheme.typography.titleLarge) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        title = {
+            Text(
+                "Yeni Klasör",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Klasör Adı (örn. Fizik 101, Tıp, Matematik)") },
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    label = { Text("Klasör Adı") },
+                    placeholder = { Text("örn. Fizik, Matematik, Projeler") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    )
                 )
+
                 Spacer(modifier = Modifier.height(16.dp))
-                Text("Klasör Rengi:", style = MaterialTheme.typography.bodyMedium, color = Slate700)
-                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    "Renk Seçimi:",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    FolderColorOptions.forEach { colorVal ->
-                        val isSelected = selectedColor == colorVal
+                    FolderPresetColors.forEach { col ->
+                        val isSelected = selectedColor == col
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color(colorVal))
-                                .clickable { selectedColor = colorVal }
+                                .background(col)
+                                .clickable { selectedColor = col }
                                 .then(
-                                    if (isSelected) Modifier.border(3.dp, Slate900, CircleShape)
+                                    if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                                     else Modifier
-                                )
-                        )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -97,19 +130,21 @@ fun CreateFolderDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank()) {
-                        onConfirm(name.trim(), selectedColor)
+                    if (folderName.isNotBlank()) {
+                        onCreate(folderName.trim(), selectedColor.value.toLong())
+                        onDismiss()
                     }
                 },
-                enabled = name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                enabled = folderName.isNotBlank(),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("Oluştur")
+                Text("Oluştur", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("İptal")
+                Text("İptal", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
@@ -118,46 +153,75 @@ fun CreateFolderDialog(
 @Composable
 fun CreateNotebookDialog(
     onDismiss: () -> Unit,
-    onConfirm: (title: String, template: PageTemplate) -> Unit
+    onCreate: (title: String, template: PageTemplate) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var selectedTemplate by remember { mutableStateOf(PageTemplate.GRID) }
 
+    val templates = listOf(
+        PageTemplate.GRID to "Kareli Kağıt",
+        PageTemplate.LINED to "Çizgili Kağıt",
+        PageTemplate.BLANK to "Düz Beyaz",
+        PageTemplate.DOTTED to "Noktalı Kağıt"
+    )
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Yeni Boş Defter", style = MaterialTheme.typography.titleLarge) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        title = {
+            Text(
+                "Yeni Defter",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Defter Başlığı (örn. Ders 1 Notları)") },
+                    label = { Text("Defter Başlığı") },
+                    placeholder = { Text("örn. Ders Notları, Formüller") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    )
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Sayfa Kağıt Şablonu:", style = MaterialTheme.typography.bodyMedium, color = Slate700)
-                Spacer(modifier = Modifier.height(8.dp))
 
-                listOf(
-                    PageTemplate.GRID to "📐 Kareli (Matematik / Fen / Çizim)",
-                    PageTemplate.LINED to "📝 Çizgili (Klasik Ders Notu)",
-                    PageTemplate.DOTTED to "⚪ Noktalı (Bullet Journal)",
-                    PageTemplate.BLANK to "📄 Düz / Boş Beyaz Kağıt"
-                ).forEach { (template, label) ->
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    "Kağıt Şablonu:",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                templates.forEach { (tmpl, label) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedTemplate = template }
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { selectedTemplate = tmpl }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
-                            selected = selectedTemplate == template,
-                            onClick = { selectedTemplate = template }
+                            selected = selectedTemplate == tmpl,
+                            onClick = { selectedTemplate = tmpl },
+                            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
@@ -166,18 +230,20 @@ fun CreateNotebookDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
-                        onConfirm(title.trim(), selectedTemplate)
+                        onCreate(title.trim(), selectedTemplate)
+                        onDismiss()
                     }
                 },
                 enabled = title.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("Defteri Aç")
+                Text("Defteri Başlat", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("İptal")
+                Text("İptal", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
@@ -192,53 +258,71 @@ fun MoveToFolderDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Klasöre Taşı") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        title = {
+            Text(
+                "Klasöre Taşı",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectFolder(null) }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = currentFolderId == null,
-                        onClick = { onSelectFolder(null) }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("📁 Ana Dizin (Klasörsüz)", style = MaterialTheme.typography.bodyLarge)
-                }
-
-                folders.forEach { folder ->
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelectFolder(folder.id) }
-                            .padding(vertical = 8.dp),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (currentFolderId == null) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable { onSelectFolder(null) }
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(
-                            selected = currentFolderId == folder.id,
-                            onClick = { onSelectFolder(folder.id) }
+                        Icon(
+                            Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            "Ana Dizin (Klasörsüz)",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                items(folders) { folder ->
+                    val isCurrent = folder.id == currentFolderId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable { onSelectFolder(folder.id) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(12.dp)
                                 .clip(CircleShape)
                                 .background(Color(folder.colorHex))
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(folder.name, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            folder.name,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
         },
-        confirmButton = {},
-        dismissButton = {
+        confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Kapat")
+                Text("Kapat", color = MaterialTheme.colorScheme.primary)
             }
         }
     )

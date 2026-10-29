@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,11 +37,9 @@ import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
@@ -58,6 +57,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -67,10 +67,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -103,15 +103,6 @@ import com.notsen.agust.ui.components.CreateFolderDialog
 import com.notsen.agust.ui.components.CreateNotebookDialog
 import com.notsen.agust.ui.components.MoveToFolderDialog
 import com.notsen.agust.ui.settings.SettingsDialog
-import com.notsen.agust.ui.theme.BrandBlue
-import com.notsen.agust.ui.theme.BrandBlueLight
-import com.notsen.agust.ui.theme.EmeraldGreen
-import com.notsen.agust.ui.theme.Slate100
-import com.notsen.agust.ui.theme.Slate200
-import com.notsen.agust.ui.theme.Slate400
-import com.notsen.agust.ui.theme.Slate50
-import com.notsen.agust.ui.theme.Slate700
-import com.notsen.agust.ui.theme.Slate900
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -146,7 +137,6 @@ fun HomeScreen(
     var movingDoc by remember { mutableStateOf<Document?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-
     val isAutoSyncEnabled by repo.isAutoSyncEnabled.collectAsState()
 
     // Background auto-sync on app open
@@ -163,26 +153,24 @@ fun HomeScreen(
         uri?.let {
             scope.launch {
                 val docId = UUID.randomUUID().toString()
-                val fileName = getFileName(context, uri) ?: "Ders Notu.pdf"
-                val copiedFile = storageManager.importPdfFromUri(uri, docId)
-
-                // Render page count & first page thumbnail
-                val pdfHelper = PdfRendererHelper(copiedFile)
-                val count = pdfHelper.pageCount.coerceAtLeast(1)
-                val thumbBitmap = pdfHelper.renderThumbnail(400)
+                val originalFileName = getFileName(context, it) ?: "Ders Notu.pdf"
+                val destFile = storageManager.importPdfFromUri(it, docId)
+                val helper = PdfRendererHelper(destFile)
+                val pageCount = helper.pageCount
+                val thumbBitmap = helper.renderThumbnail()
                 var thumbPath: String? = null
-                thumbBitmap?.let { bmp ->
-                    thumbPath = storageManager.saveThumbnail(docId, bmp)
+                if (thumbBitmap != null) {
+                    thumbPath = storageManager.saveThumbnail(docId, thumbBitmap)
                 }
-                pdfHelper.close()
+                helper.close()
 
                 val newDoc = Document(
                     id = docId,
                     folderId = selectedFolderId,
-                    title = fileName.removeSuffix(".pdf"),
+                    title = originalFileName.removeSuffix(".pdf"),
                     type = DocumentType.PDF,
-                    filePath = copiedFile.absolutePath,
-                    pageCount = count,
+                    filePath = destFile.absolutePath,
+                    pageCount = pageCount,
                     thumbnailPath = thumbPath
                 )
                 repo.addDocument(newDoc)
@@ -197,16 +185,17 @@ fun HomeScreen(
         uri?.let {
             scope.launch {
                 val docId = UUID.randomUUID().toString()
-                val fileName = getFileName(context, uri) ?: "Ders Fotoğrafı"
-                val copiedFile = storageManager.importImageFromUri(uri, docId)
+                val originalFileName = getFileName(context, it) ?: "Fotoğraf Notu"
+                val destFile = storageManager.importImageFromUri(it, docId)
 
                 val newDoc = Document(
                     id = docId,
                     folderId = selectedFolderId,
-                    title = fileName.substringBeforeLast("."),
+                    title = originalFileName.substringBeforeLast("."),
                     type = DocumentType.IMAGE,
-                    filePath = copiedFile.absolutePath,
-                    pageCount = 1
+                    filePath = destFile.absolutePath,
+                    pageCount = 1,
+                    thumbnailPath = destFile.absolutePath
                 )
                 repo.addDocument(newDoc)
                 onOpenDocument(newDoc)
@@ -214,27 +203,27 @@ fun HomeScreen(
         }
     }
 
-    // Filter documents
-    val filteredDocuments = documents.filter { doc ->
-        val matchesFolder = if (selectedFolderId == null) true else doc.folderId == selectedFolderId
-        val matchesType = if (typeFilter == null) true else doc.type == typeFilter
-        val matchesSearch = if (searchQuery.isBlank()) true else doc.title.contains(searchQuery, ignoreCase = true)
-        matchesFolder && matchesType && matchesSearch
+    val filteredDocuments = remember(documents, selectedFolderId, searchQuery, typeFilter) {
+        documents.filter { doc ->
+            val matchesFolder = if (selectedFolderId == null) true else doc.folderId == selectedFolderId
+            val matchesSearch = if (searchQuery.isBlank()) true else doc.title.contains(searchQuery, ignoreCase = true)
+            val matchesType = if (typeFilter == null) true else doc.type == typeFilter
+            matchesFolder && matchesSearch && matchesType
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWideScreen = maxWidth >= 720.dp
+        val isWideScreen = maxWidth >= 700.dp
 
         if (isWideScreen) {
-            // --- TABLET WIDE LAYOUT (Split Screen) ---
+            // --- TABLET WIDE LAYOUT (Split Screen: Sidebar 260dp + Main Content) ---
             Row(modifier = Modifier.fillMaxSize()) {
-                // Sidebar
                 Surface(
                     modifier = Modifier
-                        .width(280.dp)
+                        .width(260.dp)
                         .fillMaxHeight(),
-                    color = Color.White,
-                    shadowElevation = 2.dp
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp
                 ) {
                     SidebarContent(
                         folders = folders,
@@ -249,7 +238,14 @@ fun HomeScreen(
                     )
                 }
 
-                // Main Content
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.outline)
+                )
+
+                // Main Content Area
                 MainContentArea(
                     isWideScreen = true,
                     folders = folders,
@@ -275,7 +271,8 @@ fun HomeScreen(
                 drawerState = drawerState,
                 drawerContent = {
                     ModalDrawerSheet(
-                        modifier = Modifier.width(300.dp)
+                        modifier = Modifier.width(300.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surface
                     ) {
                         SidebarContent(
                             folders = folders,
@@ -300,123 +297,114 @@ fun HomeScreen(
                     }
                 }
             ) {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = {
-                                Column {
-                                    Text(
-                                        text = "Notsen Not",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                    Text(
-                                        text = folders.find { it.id == selectedFolderId }?.name ?: "Tüm Belgeler",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = Slate400, fontSize = 11.sp)
-                                    )
-                                }
-                            },
-                            navigationIcon = {
-                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Icon(Icons.Default.Menu, contentDescription = "Menü")
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = { showSettingsDialog = true }) {
-                                    Icon(Icons.Default.Settings, contentDescription = "Ayarlar")
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-                        )
-                    },
-                    floatingActionButton = {
-                        FloatingActionButton(
-                            onClick = { showActionMenuSheet = true },
-                            containerColor = BrandBlue,
-                            contentColor = Color.White
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Yeni Dosya Aç / Defter")
-                        }
-                    }
-                ) { innerPadding ->
-                    Box(modifier = Modifier.padding(innerPadding)) {
-                        MainContentArea(
-                            isWideScreen = false,
-                            folders = folders,
-                            selectedFolderId = selectedFolderId,
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = { searchQuery = it },
-                            typeFilter = typeFilter,
-                            onTypeFilterChange = { typeFilter = it },
-                            documents = filteredDocuments,
-                            onOpenDocument = onOpenDocument,
-                            onMoveDocument = { movingDoc = it },
-                            onDeleteDocument = { dId -> scope.launch { repo.deleteDocument(dId) } },
-                            onOpenPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                            onOpenImage = { imagePickerLauncher.launch("image/*") },
-                            onCreateNotebook = { showCreateNotebookDialog = true },
-                            onOpenActionSheet = { showActionMenuSheet = true },
-                            onOpenDrawer = { scope.launch { drawerState.open() } }
-                        )
-                    }
-                }
+                MainContentArea(
+                    isWideScreen = false,
+                    folders = folders,
+                    selectedFolderId = selectedFolderId,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    typeFilter = typeFilter,
+                    onTypeFilterChange = { typeFilter = it },
+                    documents = filteredDocuments,
+                    onOpenDocument = onOpenDocument,
+                    onMoveDocument = { movingDoc = it },
+                    onDeleteDocument = { dId -> scope.launch { repo.deleteDocument(dId) } },
+                    onOpenPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                    onOpenImage = { imagePickerLauncher.launch("image/*") },
+                    onCreateNotebook = { showCreateNotebookDialog = true },
+                    onOpenActionSheet = { showActionMenuSheet = true },
+                    onOpenDrawer = { scope.launch { drawerState.open() } }
+                )
             }
         }
     }
 
-    // Bottom Sheet for Opening Files & Creating Notebooks
+    // Dialogs & BottomSheets
+    if (showCreateFolderDialog) {
+        CreateFolderDialog(
+            onDismiss = { showCreateFolderDialog = false },
+            onCreate = { name, colorHex ->
+                scope.launch {
+                                        val created = repo.createFolder(name, colorHex)
+                    selectedFolderId = created.id
+                }
+            }
+        )
+    }
+
+    if (showCreateNotebookDialog) {
+        CreateNotebookDialog(
+            onDismiss = { showCreateNotebookDialog = false },
+            onCreate = { title, template ->
+                scope.launch {
+                    val newDoc = Document(
+                        id = UUID.randomUUID().toString(),
+                        folderId = selectedFolderId,
+                        title = title,
+                        type = DocumentType.NOTEBOOK,
+                        pageCount = 1,
+                        defaultTemplate = template
+                    )
+                    repo.addDocument(newDoc)
+                    onOpenDocument(newDoc)
+                }
+            }
+        )
+    }
+
     if (showActionMenuSheet) {
         ModalBottomSheet(
             onDismissRequest = { showActionMenuSheet = false },
-            sheetState = rememberModalBottomSheetState()
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp)
+                    .padding(20.dp)
             ) {
                 Text(
-                    text = "Ne yapmak istiyorsunuz?",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Slate900)
+                    text = "Yeni Not veya Belge",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Option 1: PDF Aç
                 ActionSheetItem(
                     icon = Icons.Default.PictureAsPdf,
-                    iconBg = Color(0xFFFEE2E2),
-                    iconTint = Color(0xFFDC2626),
-                    title = "Cihazdan PDF Aç",
-                    subtitle = "Ders notu, slayt veya kitap PDF'lerini açıp üzerine yazın",
+                    iconBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = "PDF Aç",
+                    subtitle = "Ders notu, slayt veya kitap PDF'lerini içe aktarın",
                     onClick = {
                         showActionMenuSheet = false
                         pdfPickerLauncher.launch(arrayOf("application/pdf"))
                     }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Option 2: Fotoğraf Aç
                 ActionSheetItem(
                     icon = Icons.Default.Image,
-                    iconBg = Color(0xFFE0F2FE),
-                    iconTint = Color(0xFF0284C7),
-                    title = "Cihazdan Fotoğraf Aç",
-                    subtitle = "Tahta fotoğrafı, soru görseli veya ekran görüntüsü ekleyin",
+                    iconBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = "Fotoğraf Ekle",
+                    subtitle = "Tahta fotoğrafı, soru görseli veya ders dökümanı",
                     onClick = {
                         showActionMenuSheet = false
                         imagePickerLauncher.launch("image/*")
                     }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Option 3: Yeni Defter Aç
                 ActionSheetItem(
                     icon = Icons.AutoMirrored.Filled.Note,
-                    iconBg = BrandBlueLight,
-                    iconTint = BrandBlue,
-                    title = "Yeni Boş Defter Oluştur",
-                    subtitle = "Kareli, çizgili, noktalı veya düz kağıtla ders defteri açın",
+                    iconBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = "Yeni Defter",
+                    subtitle = "Kareli, çizgili veya düz kağıtla ders not defteri açın",
                     onClick = {
                         showActionMenuSheet = false
                         showCreateNotebookDialog = true
@@ -426,30 +414,6 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
-    }
-
-    // Dialogs
-    if (showCreateFolderDialog) {
-        CreateFolderDialog(
-            onDismiss = { showCreateFolderDialog = false },
-            onConfirm = { name, color ->
-                scope.launch { repo.createFolder(name, color) }
-                showCreateFolderDialog = false
-            }
-        )
-    }
-
-    if (showCreateNotebookDialog) {
-        CreateNotebookDialog(
-            onDismiss = { showCreateNotebookDialog = false },
-            onConfirm = { title, template ->
-                scope.launch {
-                    val notebook = repo.createNotebook(title, selectedFolderId, template)
-                    showCreateNotebookDialog = false
-                    onOpenDocument(notebook)
-                }
-            }
-        )
     }
 
     if (showSettingsDialog) {
@@ -484,7 +448,8 @@ private fun ActionSheetItem(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Slate50)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -500,8 +465,8 @@ private fun ActionSheetItem(
         }
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Slate900)
-            Text(text = subtitle, fontSize = 12.sp, color = Slate400)
+            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(text = subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -532,7 +497,7 @@ private fun SidebarContent(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(BrandBlue),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -545,19 +510,27 @@ private fun SidebarContent(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Notsen Not",
+                    text = "Notsen",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        color = Slate900
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 )
                 Text(
-                    text = "Not & Çizim Defteri",
-                    style = MaterialTheme.typography.bodySmall.copy(color = Slate400, fontSize = 11.sp)
+                    text = "Not ve Defter",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
                 )
             }
             IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Settings, contentDescription = "Ayarlar", tint = Slate700, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = "Ayarlar",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
 
@@ -565,8 +538,8 @@ private fun SidebarContent(
 
         // All Notes Item
         SidebarFolderItem(
-            title = "Tüm Belgeler & Notlar",
-            color = BrandBlue,
+            title = "Tüm Notlar",
+            color = MaterialTheme.colorScheme.primary,
             count = documents.size,
             isSelected = selectedFolderId == null,
             onClick = { onSelectFolder(null) }
@@ -584,7 +557,7 @@ private fun SidebarContent(
                 text = "KLASÖRLER",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    color = Slate400,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 1.sp
                 )
             )
@@ -595,15 +568,19 @@ private fun SidebarContent(
                 Icon(
                     imageVector = Icons.Default.CreateNewFolder,
                     contentDescription = "Yeni Klasör",
-                    tint = BrandBlue,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        LazyColumn(modifier = Modifier.weight(1f)) {
+        // Folders List
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             items(folders) { folder ->
                 val count = documents.count { it.folderId == folder.id }
                 SidebarFolderItem(
@@ -617,41 +594,37 @@ private fun SidebarContent(
             }
         }
 
-        HorizontalDivider(color = Slate200)
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Supabase Backup Box
+        // Cloud Sync Status Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .background(Slate100)
                 .clickable { onSync() }
-                .padding(8.dp),
+                .padding(vertical = 6.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (syncState is SyncState.Syncing) Icons.Default.CloudSync else Icons.Default.CloudUpload,
-                contentDescription = "Sync",
-                tint = BrandBlue,
-                modifier = Modifier.size(20.dp)
+                imageVector = Icons.Default.CloudSync,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Supabase Bulut",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    text = when (syncState) {
-                        is SyncState.Syncing -> "Yedekleniyor..."
-                        is SyncState.Success -> "Senkronize"
-                        is SyncState.Error -> "Çevrimdışı / Hazır"
-                        SyncState.Idle -> "Yedekle"
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, color = Slate700)
-                )
-            }
+            Text(
+                text = when (syncState) {
+                    is SyncState.Syncing -> "Eşitleniyor..."
+                    is SyncState.Success -> "Güncel"
+                    is SyncState.Error -> "Hata oluştu"
+                    SyncState.Idle -> "Bulut Eşitle"
+                },
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -675,158 +648,245 @@ private fun MainContentArea(
     onOpenActionSheet: () -> Unit,
     onOpenDrawer: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Slate50)
-            .padding(if (isWideScreen) 20.dp else 12.dp)
-    ) {
-        // Prominent Action Row (PDF Aç, Fotoğraf Ekle, Yeni Defter)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = onOpenPdf,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("PDF Aç / Yükle", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
+    val activeFolder = folders.find { it.id == selectedFolderId }
 
-            Button(
-                onClick = onOpenImage,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Fotoğraf Ekle", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-
-            Button(
-                onClick = onCreateNotebook,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Yeni Defter", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Search Input
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            placeholder = { Text("Notlarda veya derslerde ara...", fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(20.dp)) },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Filter Chips (Scrollable row)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = typeFilter == null,
-                onClick = { onTypeFilterChange(null) },
-                label = { Text("Tümü (${documents.size})", fontSize = 12.sp) }
-            )
-            FilterChip(
-                selected = typeFilter == DocumentType.PDF,
-                onClick = { onTypeFilterChange(if (typeFilter == DocumentType.PDF) null else DocumentType.PDF) },
-                label = { Text("📄 PDF'ler", fontSize = 12.sp) }
-            )
-            FilterChip(
-                selected = typeFilter == DocumentType.IMAGE,
-                onClick = { onTypeFilterChange(if (typeFilter == DocumentType.IMAGE) null else DocumentType.IMAGE) },
-                label = { Text("🖼️ Fotoğraflar", fontSize = 12.sp) }
-            )
-            FilterChip(
-                selected = typeFilter == DocumentType.NOTEBOOK,
-                onClick = { onTypeFilterChange(if (typeFilter == DocumentType.NOTEBOOK) null else DocumentType.NOTEBOOK) },
-                label = { Text("📓 Defterler", fontSize = 12.sp) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Documents Grid
-        if (documents.isEmpty()) {
-            Box(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Note,
-                        contentDescription = null,
-                        tint = Slate400,
-                        modifier = Modifier.size(52.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Henüz bir not veya PDF eklenmemiş",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Slate700,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Yukarıdaki butonlardan 'PDF Aç' veya 'Fotoğraf Ekle' ile cihazınızdaki dosyaları içeri aktarabilirsiniz.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Slate400,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = onOpenActionSheet,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Dosya Aç veya Defter Başlat")
+                // Header Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isWideScreen) {
+                        IconButton(onClick = onOpenDrawer, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                Icons.Default.Menu,
+                                contentDescription = "Menü",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeFolder?.name ?: "Tüm Notlar",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                        Text(
+                            text = "${documents.size} belge",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+
+                    // Quick Actions
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onOpenPdf,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("PDF Aç", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Button(
+                            onClick = onOpenImage,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Fotoğraf", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Button(
+                            onClick = onCreateNotebook,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Defter", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isWideScreen) 210.dp else 160.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(documents, key = { it.id }) { doc ->
-                    DocumentCard(
-                        document = doc,
-                        folder = folders.find { it.id == doc.folderId },
-                        onClick = { onOpenDocument(doc) },
-                        onDelete = { onDeleteDocument(doc.id) },
-                        onMove = { onMoveDocument(doc) }
+
+                // Search & Filter Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        placeholder = {
+                            Text("Ara...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        )
                     )
+                }
+
+                // Filter Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = typeFilter == null,
+                        onClick = { onTypeFilterChange(null) },
+                        label = { Text("Tümü (${documents.size})", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                    FilterChip(
+                        selected = typeFilter == DocumentType.PDF,
+                        onClick = { onTypeFilterChange(if (typeFilter == DocumentType.PDF) null else DocumentType.PDF) },
+                        label = { Text("PDF", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                    FilterChip(
+                        selected = typeFilter == DocumentType.IMAGE,
+                        onClick = { onTypeFilterChange(if (typeFilter == DocumentType.IMAGE) null else DocumentType.IMAGE) },
+                        label = { Text("Fotoğraf", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                    FilterChip(
+                        selected = typeFilter == DocumentType.NOTEBOOK,
+                        onClick = { onTypeFilterChange(if (typeFilter == DocumentType.NOTEBOOK) null else DocumentType.NOTEBOOK) },
+                        label = { Text("Defter", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            }
+        },
+        floatingActionButton = {
+            if (!isWideScreen) {
+                FloatingActionButton(
+                    onClick = onOpenActionSheet,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Yeni Ekle")
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp)
+        ) {
+            if (documents.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Note,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Henüz bir not veya PDF eklenmemiş",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Yukarıdaki butonlardan 'PDF Aç' veya 'Defter' ile başlayabilirsiniz.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = if (isWideScreen) 210.dp else 160.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(documents) { doc ->
+                        val folder = folders.find { it.id == doc.folderId }
+                        DocumentCard(
+                            document = doc,
+                            folder = folder,
+                            onClick = { onOpenDocument(doc) },
+                            onMove = { onMoveDocument(doc) },
+                            onDelete = { onDeleteDocument(doc.id) }
+                        )
+                    }
                 }
             }
         }
@@ -848,7 +908,10 @@ private fun SidebarFolderItem(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (isSelected) BrandBlueLight else Color.Transparent)
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                else Color.Transparent
+            )
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -864,7 +927,7 @@ private fun SidebarFolderItem(
             text = title,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) BrandBlue else Slate700,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp
             ),
             modifier = Modifier.weight(1f),
@@ -874,7 +937,7 @@ private fun SidebarFolderItem(
         Text(
             text = "$count",
             style = MaterialTheme.typography.bodySmall.copy(
-                color = if (isSelected) BrandBlue else Slate400,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp
             )
@@ -884,19 +947,20 @@ private fun SidebarFolderItem(
             Box {
                 IconButton(
                     onClick = { showMenu = true },
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = null,
-                        tint = Slate400,
-                        modifier = Modifier.size(16.dp)
+                        Icons.Default.MoreVert,
+                        contentDescription = "Klasör Menüsü",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
+
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Klasörü Sil", color = Color.Red) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color.Red) },
+                        text = { Text("Klasörü Sil", color = MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             showMenu = false
                             onDelete()
@@ -913,30 +977,34 @@ private fun DocumentCard(
     document: Document,
     folder: Folder?,
     onClick: () -> Unit,
-    onDelete: () -> Unit,
-    onMove: () -> Unit
+    onMove: () -> Unit,
+    onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale("tr")) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Preview Thumbnail Header
+            // Preview thumbnail
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1.3f)
-                    .background(Slate100),
+                    .aspectRatio(1.25f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                if (document.thumbnailPath != null && File(document.thumbnailPath).exists()) {
+                if (document.thumbnailPath != null) {
                     AsyncImage(
                         model = File(document.thumbnailPath),
                         contentDescription = null,
@@ -951,7 +1019,6 @@ private fun DocumentCard(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    // Placeholder icon depending on doc type
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             imageVector = when (document.type) {
@@ -960,14 +1027,10 @@ private fun DocumentCard(
                                 DocumentType.NOTEBOOK -> Icons.AutoMirrored.Filled.Note
                             },
                             contentDescription = null,
-                            tint = when (document.type) {
-                                DocumentType.PDF -> Color(0xFFDC2626)
-                                DocumentType.IMAGE -> Color(0xFF0284C7)
-                                DocumentType.NOTEBOOK -> BrandBlue
-                            },
-                            modifier = Modifier.size(40.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = when (document.type) {
                                 DocumentType.PDF -> "PDF Belgesi"
@@ -980,41 +1043,42 @@ private fun DocumentCard(
                                 }
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Slate400,
-                            fontSize = 10.sp
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
                         )
                     }
                 }
 
-                // Page count badge (top right)
-                if (document.pageCount > 1) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "${document.pageCount} sf",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                // Page count badge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${document.pageCount} sf",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
-            // Document Info
-            Column(modifier = Modifier.padding(10.dp)) {
+            // Info section
+            Column(modifier = Modifier.padding(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = document.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -1023,9 +1087,14 @@ private fun DocumentCard(
                     Box {
                         IconButton(
                             onClick = { showMenu = true },
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(24.dp)
                         ) {
-                            Icon(Icons.Default.MoreVert, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "İşlemler",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
 
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -1038,8 +1107,8 @@ private fun DocumentCard(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Sil", color = Color.Red) },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color.Red) },
+                                text = { Text("Sil", color = MaterialTheme.colorScheme.primary) },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showMenu = false
                                     onDelete()
@@ -1049,7 +1118,7 @@ private fun DocumentCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1067,7 +1136,10 @@ private fun DocumentCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = folder.name,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, color = Slate700),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1075,13 +1147,19 @@ private fun DocumentCard(
                     } else {
                         Text(
                             text = "Genel",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, color = Slate400)
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         )
                     }
 
                     Text(
                         text = dateFormat.format(Date(document.updatedAt)),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, color = Slate400)
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
                 }
             }
