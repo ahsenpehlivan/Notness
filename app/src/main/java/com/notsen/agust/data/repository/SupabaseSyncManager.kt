@@ -7,12 +7,20 @@ import com.notsen.agust.data.model.DrawingStroke
 import com.notsen.agust.data.model.Folder
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.user.UserInfo
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -21,6 +29,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class SupabaseTabletFolder(
     val id: String,
+    val user_id: String? = null,
     val name: String,
     val color_hex: Long,
     val icon: String,
@@ -30,6 +39,7 @@ data class SupabaseTabletFolder(
 @Serializable
 data class SupabaseTabletDoc(
     val id: String,
+    val user_id: String? = null,
     val folder_id: String?,
     val title: String,
     val doc_type: String,
@@ -40,6 +50,7 @@ data class SupabaseTabletDoc(
 @Serializable
 data class SupabaseTabletAnnotation(
     val id: String, // "${doc_id}_p${page_index}"
+    val user_id: String? = null,
     val doc_id: String,
     val page_index: Int,
     val strokes_json: String,
@@ -55,6 +66,8 @@ sealed class SyncState {
 
 class SupabaseSyncManager {
 
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = false
@@ -63,21 +76,90 @@ class SupabaseSyncManager {
     private val _syncState = MutableStateFlow<SyncState>(SyncState.Idle)
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
 
+    private val _currentUser = MutableStateFlow<UserInfo?>(null)
+    val currentUser: StateFlow<UserInfo?> = _currentUser.asStateFlow()
+
     private val client: SupabaseClient? by lazy {
         try {
             if (BuildConfig.SUPABASE_URL.isNotEmpty() && BuildConfig.SUPABASE_ANON_KEY.isNotEmpty()) {
-                createSupabaseClient(
+                val sb = createSupabaseClient(
                     supabaseUrl = BuildConfig.SUPABASE_URL,
                     supabaseKey = BuildConfig.SUPABASE_ANON_KEY
                 ) {
                     install(Postgrest)
+                    install(Auth)
                 }
+
+                scope.launch {
+                    try {
+                        sb.auth.sessionStatus.collect { status ->
+                            when (status) {
+                                is SessionStatus.Authenticated -> {
+                                    _currentUser.value = sb.auth.currentUserOrNull()
+                                }
+                                is SessionStatus.NotAuthenticated -> {
+                                    _currentUser.value = null
+                                }
+                                else -> {}
+                            }
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                sb
             } else {
                 null
             }
         } catch (e: Exception) {
             e.printStackTrace()
             null
+        }
+    }
+
+    val isUserLoggedIn: Boolean
+        get() = _currentUser.value != null
+
+    suspend fun signUp(email: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.signUpWith(Email) {
+                this.email = email.trim()
+                this.password = pass.trim()
+            }
+            val user = c.auth.currentUserOrNull()
+            _currentUser.value = user
+            val emailConfirmed = user?.email ?: email.trim()
+            Result.success("Hesap oluşturuldu: $emailConfirmed")
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Kayıt işlemi başarısız"))
+        }
+    }
+
+    suspend fun signIn(email: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.signInWith(Email) {
+                this.email = email.trim()
+                this.password = pass.trim()
+            }
+            val user = c.auth.currentUserOrNull()
+            _currentUser.value = user
+            Result.success("Giriş başarılı: ${user?.email ?: email.trim()}")
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Giriş başarısız. Lütfen bilgilerinizi kontrol edin."))
+        }
+    }
+
+    suspend fun signOut(): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.signOut()
+            _currentUser.value = null
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Çıkış yapılırken bir hata oluştu."))
         }
     }
 
@@ -93,6 +175,13 @@ class SupabaseSyncManager {
             return@withContext
         }
 
+        val user = c.auth.currentUserOrNull()
+        if (user == null) {
+            _syncState.value = SyncState.Error("Bulut eşitleme için lütfen hesabınıza giriş yapın.")
+            return@withContext
+        }
+        val userId = user.id
+
         _syncState.value = SyncState.Syncing
 
         try {
@@ -100,6 +189,7 @@ class SupabaseSyncManager {
             val sbFolders = folders.map {
                 SupabaseTabletFolder(
                     id = it.id,
+                    user_id = userId,
                     name = it.name,
                     color_hex = it.colorHex,
                     icon = it.icon,
@@ -114,6 +204,7 @@ class SupabaseSyncManager {
             val sbDocs = documents.map {
                 SupabaseTabletDoc(
                     id = it.id,
+                    user_id = userId,
                     folder_id = it.folderId,
                     title = it.title,
                     doc_type = it.type.name,
@@ -135,6 +226,7 @@ class SupabaseSyncManager {
                         annotationsToUpload.add(
                             SupabaseTabletAnnotation(
                                 id = "${doc.id}_p$p",
+                                user_id = userId,
                                 doc_id = doc.id,
                                 page_index = p,
                                 strokes_json = strokesJson,
@@ -148,7 +240,7 @@ class SupabaseSyncManager {
                 c.postgrest["notsen_tablet_annotations"].upsert(annotationsToUpload)
             }
 
-            // 4. Download / Pull from Cloud (Restore missing items if remote exists)
+            // 4. Download / Pull from Cloud (Restore user's isolated items from remote)
             try {
                 if (repository != null) {
                     val remoteFolders = c.postgrest["notsen_tablet_folders"].select().decodeList<SupabaseTabletFolder>()
@@ -198,11 +290,10 @@ class SupabaseSyncManager {
                     }
                 }
             } catch (e: Exception) {
-                // Ignore download errors if tables or RLS are partial
                 e.printStackTrace()
             }
 
-            _syncState.value = SyncState.Success("Bulut senkronizasyonu tamamlandı (Çizimler dahil)")
+            _syncState.value = SyncState.Success("Bulut senkronizasyonu tamamlandı")
         } catch (e: Exception) {
             _syncState.value = SyncState.Error("Senkronizasyon hatası: ${e.localizedMessage ?: "Bağlantı kurulamadı"}")
         }
@@ -213,10 +304,12 @@ class SupabaseSyncManager {
         storageManager: StorageManager
     ) = withContext(Dispatchers.IO) {
         val c = client ?: return@withContext
+        val userId = c.auth.currentUserOrNull()?.id ?: return@withContext
         try {
             // 1. Upsert document metadata
             val sbDoc = SupabaseTabletDoc(
                 id = document.id,
+                user_id = userId,
                 folder_id = document.folderId,
                 title = document.title,
                 doc_type = document.type.name,
@@ -234,6 +327,7 @@ class SupabaseSyncManager {
                     annotations.add(
                         SupabaseTabletAnnotation(
                             id = "${document.id}_p$p",
+                            user_id = userId,
                             doc_id = document.id,
                             page_index = p,
                             strokes_json = strokesJson,
@@ -252,9 +346,11 @@ class SupabaseSyncManager {
 
     suspend fun syncFolder(folder: Folder) = withContext(Dispatchers.IO) {
         val c = client ?: return@withContext
+        val userId = c.auth.currentUserOrNull()?.id ?: return@withContext
         try {
             val sbFolder = SupabaseTabletFolder(
                 id = folder.id,
+                user_id = userId,
                 name = folder.name,
                 color_hex = folder.colorHex,
                 icon = folder.icon,

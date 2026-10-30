@@ -99,10 +99,14 @@ import com.notsen.agust.data.model.Folder
 import com.notsen.agust.data.model.PageTemplate
 import com.notsen.agust.data.repository.SyncState
 import com.notsen.agust.engine.pdf.PdfRendererHelper
+import com.notsen.agust.ui.components.AuthDialog
 import com.notsen.agust.ui.components.CreateFolderDialog
 import com.notsen.agust.ui.components.CreateNotebookDialog
 import com.notsen.agust.ui.components.MoveToFolderDialog
 import com.notsen.agust.ui.settings.SettingsDialog
+import io.github.jan.supabase.auth.user.UserInfo
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.foundation.shape.CircleShape
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -125,6 +129,7 @@ fun HomeScreen(
     val folders by repo.folders.collectAsState()
     val documents by repo.documents.collectAsState()
     val syncState by syncManager.syncState.collectAsState()
+    val currentUser by syncManager.currentUser.collectAsState()
 
     var selectedFolderId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -133,6 +138,7 @@ fun HomeScreen(
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var showCreateNotebookDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showAuthDialog by remember { mutableStateOf(false) }
     var showActionMenuSheet by remember { mutableStateOf(false) }
     var movingDoc by remember { mutableStateOf<Document?>(null) }
 
@@ -230,10 +236,18 @@ fun HomeScreen(
                         documents = documents,
                         selectedFolderId = selectedFolderId,
                         syncState = syncState,
+                        currentUser = currentUser,
                         onSelectFolder = { selectedFolderId = it },
                         onCreateFolder = { showCreateFolderDialog = true },
                         onOpenSettings = { showSettingsDialog = true },
-                        onSync = { scope.launch { syncManager.syncAll(folders, documents, storageManager, repo) } },
+                        onOpenAuth = { showAuthDialog = true },
+                        onSync = {
+                            if (currentUser == null) {
+                                showAuthDialog = true
+                            } else {
+                                scope.launch { syncManager.syncAll(folders, documents, storageManager, repo) }
+                            }
+                        },
                         onDeleteFolder = { fId -> scope.launch { repo.deleteFolder(fId) } }
                     )
                 }
@@ -279,6 +293,7 @@ fun HomeScreen(
                             documents = documents,
                             selectedFolderId = selectedFolderId,
                             syncState = syncState,
+                            currentUser = currentUser,
                             onSelectFolder = {
                                 selectedFolderId = it
                                 scope.launch { drawerState.close() }
@@ -291,7 +306,17 @@ fun HomeScreen(
                                 showSettingsDialog = true
                                 scope.launch { drawerState.close() }
                             },
-                            onSync = { scope.launch { syncManager.syncAll(folders, documents, storageManager, repo) } },
+                            onOpenAuth = {
+                                showAuthDialog = true
+                                scope.launch { drawerState.close() }
+                            },
+                            onSync = {
+                                if (currentUser == null) {
+                                    showAuthDialog = true
+                                } else {
+                                    scope.launch { syncManager.syncAll(folders, documents, storageManager, repo) }
+                                }
+                            },
                             onDeleteFolder = { fId -> scope.launch { repo.deleteFolder(fId) } }
                         )
                     }
@@ -422,6 +447,17 @@ fun HomeScreen(
         )
     }
 
+    if (showAuthDialog) {
+        AuthDialog(
+            onDismiss = { showAuthDialog = false },
+            onAuthSuccess = {
+                scope.launch {
+                    syncManager.syncAll(folders, documents, storageManager, repo)
+                }
+            }
+        )
+    }
+
     movingDoc?.let { doc ->
         MoveToFolderDialog(
             folders = folders,
@@ -477,9 +513,11 @@ private fun SidebarContent(
     documents: List<Document>,
     selectedFolderId: String?,
     syncState: SyncState,
+    currentUser: UserInfo?,
     onSelectFolder: (String?) -> Unit,
     onCreateFolder: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAuth: () -> Unit,
     onSync: () -> Unit,
     onDeleteFolder: (String) -> Unit
 ) {
@@ -597,6 +635,54 @@ private fun SidebarContent(
         Spacer(modifier = Modifier.height(12.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Spacer(modifier = Modifier.height(12.dp))
+
+        // Account Pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable {
+                    if (currentUser == null) onOpenAuth() else onOpenSettings()
+                }
+                .padding(vertical = 6.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (currentUser != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AccountCircle,
+                    contentDescription = null,
+                    tint = if (currentUser != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = currentUser?.email ?: "Giriş Yap / Kayıt Ol",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (currentUser != null) "Hesabınız Aktif" else "Misafir Modu",
+                    fontSize = 10.sp,
+                    color = if (currentUser != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Cloud Sync Status Pill
         Row(
