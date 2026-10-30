@@ -21,7 +21,7 @@ class NotsenApplication : Application() {
         instance = this
         storageManager = StorageManager(this)
         notesRepository = NotesRepository(this, storageManager)
-        supabaseSyncManager = SupabaseSyncManager()
+        supabaseSyncManager = SupabaseSyncManager(this)
     }
 
     companion object {

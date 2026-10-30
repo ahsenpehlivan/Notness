@@ -1,5 +1,6 @@
 package com.notsen.agust.data.repository
 
+import android.content.Context
 import com.notsen.agust.BuildConfig
 import com.notsen.agust.data.model.Document
 import com.notsen.agust.data.model.DocumentType
@@ -11,6 +12,7 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.user.UserInfo
+import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
@@ -64,7 +66,9 @@ sealed class SyncState {
     data class Error(val error: String) : SyncState()
 }
 
-class SupabaseSyncManager {
+class SupabaseSyncManager(private val context: Context) {
+
+    private val prefs = context.getSharedPreferences("notsen_auth_prefs", Context.MODE_PRIVATE)
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -78,6 +82,14 @@ class SupabaseSyncManager {
 
     private val _currentUser = MutableStateFlow<UserInfo?>(null)
     val currentUser: StateFlow<UserInfo?> = _currentUser.asStateFlow()
+
+    private val _isGuestMode = MutableStateFlow(prefs.getBoolean("is_guest_mode", false))
+    val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
+
+    fun setGuestMode(isGuest: Boolean) {
+        prefs.edit().putBoolean("is_guest_mode", isGuest).apply()
+        _isGuestMode.value = isGuest
+    }
 
     private val client: SupabaseClient? by lazy {
         try {
@@ -130,6 +142,7 @@ class SupabaseSyncManager {
             }
             val user = c.auth.currentUserOrNull()
             _currentUser.value = user
+            setGuestMode(false)
             val emailConfirmed = user?.email ?: email.trim()
             Result.success("Hesap oluşturuldu: $emailConfirmed")
         } catch (e: Exception) {
@@ -146,6 +159,7 @@ class SupabaseSyncManager {
             }
             val user = c.auth.currentUserOrNull()
             _currentUser.value = user
+            setGuestMode(false)
             Result.success("Giriş başarılı: ${user?.email ?: email.trim()}")
         } catch (e: Exception) {
             Result.failure(Exception(e.localizedMessage ?: "Giriş başarısız. Lütfen bilgilerinizi kontrol edin."))
@@ -157,6 +171,7 @@ class SupabaseSyncManager {
         try {
             c.auth.signOut()
             _currentUser.value = null
+            setGuestMode(false)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(Exception(e.localizedMessage ?: "Çıkış yapılırken bir hata oluştu."))
