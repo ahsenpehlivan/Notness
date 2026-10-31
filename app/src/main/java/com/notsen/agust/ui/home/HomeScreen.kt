@@ -117,7 +117,8 @@ import java.util.UUID
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    onOpenDocument: (Document) -> Unit
+    onOpenDocument: (Document) -> Unit,
+    onOpenProfile: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = NotsenApplication.instance
@@ -241,6 +242,7 @@ fun HomeScreen(
                         onCreateFolder = { showCreateFolderDialog = true },
                         onOpenSettings = { showSettingsDialog = true },
                         onOpenAuth = { showAuthDialog = true },
+                        onOpenProfile = onOpenProfile,
                         onSync = {
                             if (currentUser == null) {
                                 showAuthDialog = true
@@ -276,7 +278,8 @@ fun HomeScreen(
                     onOpenImage = { imagePickerLauncher.launch("image/*") },
                     onCreateNotebook = { showCreateNotebookDialog = true },
                     onOpenActionSheet = { showActionMenuSheet = true },
-                    onOpenDrawer = {}
+                    onOpenDrawer = {},
+                    onOpenProfile = onOpenProfile
                 )
             }
         } else {
@@ -310,6 +313,10 @@ fun HomeScreen(
                                 showAuthDialog = true
                                 scope.launch { drawerState.close() }
                             },
+                            onOpenProfile = {
+                                onOpenProfile()
+                                scope.launch { drawerState.close() }
+                            },
                             onSync = {
                                 if (currentUser == null) {
                                     showAuthDialog = true
@@ -338,7 +345,8 @@ fun HomeScreen(
                     onOpenImage = { imagePickerLauncher.launch("image/*") },
                     onCreateNotebook = { showCreateNotebookDialog = true },
                     onOpenActionSheet = { showActionMenuSheet = true },
-                    onOpenDrawer = { scope.launch { drawerState.open() } }
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenProfile = onOpenProfile
                 )
             }
         }
@@ -443,7 +451,8 @@ fun HomeScreen(
 
     if (showSettingsDialog) {
         SettingsDialog(
-            onDismiss = { showSettingsDialog = false }
+            onDismiss = { showSettingsDialog = false },
+            onOpenProfile = onOpenProfile
         )
     }
 
@@ -518,6 +527,7 @@ private fun SidebarContent(
     onCreateFolder: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenProfile: () -> Unit,
     onSync: () -> Unit,
     onDeleteFolder: (String) -> Unit
 ) {
@@ -641,9 +651,7 @@ private fun SidebarContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .clickable {
-                    if (currentUser == null) onOpenAuth() else onOpenSettings()
-                }
+                .clickable { onOpenProfile() }
                 .padding(vertical = 6.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -732,7 +740,8 @@ private fun MainContentArea(
     onOpenImage: () -> Unit,
     onCreateNotebook: () -> Unit,
     onOpenActionSheet: () -> Unit,
-    onOpenDrawer: () -> Unit
+    onOpenDrawer: () -> Unit,
+    onOpenProfile: () -> Unit
 ) {
     val activeFolder = folders.find { it.id == selectedFolderId }
 
@@ -822,6 +831,21 @@ private fun MainContentArea(
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Defter", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        IconButton(
+                            onClick = onOpenProfile,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Icon(
+                                Icons.Default.AccountCircle,
+                                contentDescription = "Profil",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }

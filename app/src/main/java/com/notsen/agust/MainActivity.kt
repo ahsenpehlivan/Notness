@@ -22,6 +22,7 @@ import com.notsen.agust.data.model.Document
 import com.notsen.agust.ui.auth.AuthScreen
 import com.notsen.agust.ui.editor.NoteEditorScreen
 import com.notsen.agust.ui.home.HomeScreen
+import com.notsen.agust.ui.profile.ProfileScreen
 import com.notsen.agust.ui.theme.NotsenAgustTheme
 import kotlinx.coroutines.launch
 
@@ -59,6 +60,7 @@ fun AppNavigation() {
     val isGuestMode by syncManager.isGuestMode.collectAsState()
 
     var activeDocument by remember { mutableStateOf<Document?>(null) }
+    var showProfileScreen by remember { mutableStateOf(false) }
 
     // If the user has not logged in and hasn't chosen guest mode, show the AuthScreen directly on startup!
     if (currentUser == null && !isGuestMode) {
@@ -80,10 +82,30 @@ fun AppNavigation() {
             document = activeDocument!!,
             onBack = { activeDocument = null }
         )
+    } else if (showProfileScreen) {
+        BackHandler {
+            showProfileScreen = false
+        }
+        ProfileScreen(
+            onBack = { showProfileScreen = false },
+            onSignOut = {
+                scope.launch {
+                    syncManager.signOut()
+                    showProfileScreen = false
+                }
+            },
+            onOpenAuth = {
+                syncManager.setGuestMode(false)
+                showProfileScreen = false
+            }
+        )
     } else {
         HomeScreen(
             onOpenDocument = { doc ->
                 activeDocument = doc
+            },
+            onOpenProfile = {
+                showProfileScreen = true
             }
         )
     }

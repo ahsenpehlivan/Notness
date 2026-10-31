@@ -178,6 +178,18 @@ class SupabaseSyncManager(private val context: Context) {
         }
     }
 
+    suspend fun updatePassword(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.updateUser {
+                password = newPassword.trim()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Şifre güncellenemedi."))
+        }
+    }
+
     suspend fun syncAll(
         folders: List<Folder>,
         documents: List<Document>,
