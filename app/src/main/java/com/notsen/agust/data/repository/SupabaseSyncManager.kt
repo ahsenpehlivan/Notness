@@ -9,6 +9,7 @@ import com.notsen.agust.data.model.Folder
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.user.UserInfo
@@ -64,6 +65,11 @@ sealed class SyncState {
     object Syncing : SyncState()
     data class Success(val message: String) : SyncState()
     data class Error(val error: String) : SyncState()
+}
+
+sealed class SignUpResult {
+    data class LoggedIn(val email: String) : SignUpResult()
+    data class ConfirmationRequired(val email: String) : SignUpResult()
 }
 
 class SupabaseSyncManager(private val context: Context) {
@@ -136,12 +142,12 @@ class SupabaseSyncManager(private val context: Context) {
     private fun sanitizeAuthError(e: Exception, isSignUp: Boolean): Exception {
         val raw = (e.message ?: e.localizedMessage ?: "").lowercase()
         val clean = when {
+            raw.contains("email not confirmed") ->
+                "E-posta adresi henüz doğrulanmamış. Lütfen gelen kutunuzdaki (veya spam klasöründeki) onay linkine tıklayın."
             raw.contains("invalid login credentials") || raw.contains("invalid_credentials") ->
-                "E-posta veya şifre hatalı. Eğer henüz bu e-posta ile hesap açmadıysanız lütfen üstteki 'Kayıt Ol' sekmesinden kaydolun."
+                "E-posta veya şifre hatalı. Eğer yeni kayıt olduysanız gelen kutunuza gönderilen onay linkine tıklamanız gerekebilir."
             raw.contains("user already registered") || raw.contains("already registered") ->
                 "Bu e-posta adresiyle zaten kayıtlı bir hesap var. Lütfen 'Giriş Yap' sekmesinden oturum açın."
-            raw.contains("email not confirmed") ->
-                "E-posta adresi henüz doğrulanmamış. Lütfen gelen kutunuzdaki onay linkine tıklayın veya Supabase üzerinden e-posta doğrulamasını kapatın."
             raw.contains("password should be at least") || raw.contains("password is too short") ->
                 "Şifreniz çok kısa. Lütfen en az 6 karakterli bir şifre girin."
             raw.contains("invalid email") || raw.contains("email address is invalid") || raw.contains("unable to validate email") ->
@@ -156,20 +162,53 @@ class SupabaseSyncManager(private val context: Context) {
         return Exception(clean)
     }
 
-    suspend fun signUp(email: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun signUp(email: String, pass: String): Result<SignUpResult> = withContext(Dispatchers.IO) {
         val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
         try {
+            val cleanEmail = email.trim()
+            val cleanPass = pass.trim()
             c.auth.signUpWith(Email) {
-                this.email = email.trim()
-                this.password = pass.trim()
+                this.email = cleanEmail
+                this.password = cleanPass
             }
-            val user = c.auth.currentUserOrNull()
-            _currentUser.value = user
-            setGuestMode(false)
-            val emailConfirmed = user?.email ?: email.trim()
-            Result.success("Hesap oluşturuldu: $emailConfirmed")
+            
+            var user = c.auth.currentUserOrNull()
+            var session = c.auth.currentSessionOrNull()
+
+            // If no active session yet, test if an immediate sign-in succeeds
+            if (session == null || user == null) {
+                try {
+                    c.auth.signInWith(Email) {
+                        this.email = cleanEmail
+                        this.password = cleanPass
+                    }
+                    user = c.auth.currentUserOrNull()
+                    session = c.auth.currentSessionOrNull()
+                } catch (_: Exception) {
+                    // Confirmation is required
+                }
+            }
+
+            if (session != null && user != null) {
+                _currentUser.value = user
+                setGuestMode(false)
+                Result.success(SignUpResult.LoggedIn(user.email ?: cleanEmail))
+            } else {
+                // Email confirmation is required by Supabase settings
+                Result.success(SignUpResult.ConfirmationRequired(cleanEmail))
+            }
         } catch (e: Exception) {
             Result.failure(sanitizeAuthError(e, isSignUp = true))
+        }
+    }
+
+    suspend fun resendConfirmationEmail(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.resendEmail(OtpType.Email.SIGNUP, email.trim())
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception("Doğrulama e-postası tekrar gönderilemedi. Lütfen biraz sonra tekrar deneyin."))
         }
     }
 

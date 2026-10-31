@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notsen.agust.NotsenApplication
+import com.notsen.agust.data.repository.SignUpResult
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,6 +69,8 @@ fun AuthDialog(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    var pendingEmailConfirmation by remember { mutableStateOf<String?>(null) }
+    var isResendingEmail by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = {
@@ -146,6 +149,70 @@ fun AuthDialog(
                             color = if (isSignUpTab) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
+                    }
+                }
+
+                // Email Confirmation Notice Banner
+                if (pendingEmailConfirmation != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "Onay E-postası Gönderildi",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 13.sp
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Hesabınız oluşturuldu! '$pendingEmailConfirmation' adresine gönderilen linke tıklayarak hesabınızı onaylayın, ardından giriş yapın.",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                val targetEmail = pendingEmailConfirmation ?: email
+                                if (targetEmail.isNotBlank()) {
+                                    isResendingEmail = true
+                                    scope.launch {
+                                        val res = syncManager.resendConfirmationEmail(targetEmail)
+                                        isResendingEmail = false
+                                        res.fold(
+                                            onSuccess = {
+                                                successMessage = "Onay e-postası tekrar gönderildi. Lütfen gelen kutunuzu kontrol edin."
+                                            },
+                                            onFailure = { ex ->
+                                                errorMessage = ex.localizedMessage ?: "Tekrar gönderilemedi."
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            enabled = !isResendingEmail,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            shape = RoundedCornerShape(6.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(
+                                text = if (isResendingEmail) "Gönderiliyor..." else "Onay Linkini Tekrar Gönder",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
                     }
                 }
 
@@ -287,6 +354,36 @@ fun AuthDialog(
                                 Text("Bu E-posta ile Kayıt Ol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
                         }
+
+                        if (!isSignUpTab && (errorMessage?.contains("onay") == true || errorMessage?.contains("doğrulama") == true || errorMessage?.contains("link") == true)) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    if (email.isNotBlank()) {
+                                        isResendingEmail = true
+                                        scope.launch {
+                                            val res = syncManager.resendConfirmationEmail(email)
+                                            isResendingEmail = false
+                                            res.fold(
+                                                onSuccess = {
+                                                    successMessage = "Doğrulama e-postası tekrar gönderildi. Lütfen gelen kutunuzu (ve spam kutunuzu) kontrol edin."
+                                                },
+                                                onFailure = { ex ->
+                                                    errorMessage = ex.localizedMessage ?: "Tekrar gönderilemedi."
+                                                }
+                                            )
+                                        }
+                                    }
+                                },
+                                enabled = !isResendingEmail,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text(if (isResendingEmail) "Gönderiliyor..." else "Onay Linkini Tekrar Gönder", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
                     }
                 }
 
@@ -336,10 +433,20 @@ fun AuthDialog(
                             val res = syncManager.signUp(email, password)
                             isLoading = false
                             res.fold(
-                                onSuccess = { msg ->
-                                    successMessage = "Hesabınız başarıyla oluşturuldu! Giriş yapılıyor..."
-                                    onAuthSuccess()
-                                    onDismiss()
+                                onSuccess = { result ->
+                                    when (result) {
+                                        is SignUpResult.LoggedIn -> {
+                                            successMessage = "Hesabınız başarıyla oluşturuldu! Giriş yapılıyor..."
+                                            onAuthSuccess()
+                                            onDismiss()
+                                        }
+                                        is SignUpResult.ConfirmationRequired -> {
+                                            pendingEmailConfirmation = result.email
+                                            isSignUpTab = false
+                                            errorMessage = null
+                                            successMessage = null
+                                        }
+                                    }
                                 },
                                 onFailure = { ex ->
                                     errorMessage = ex.localizedMessage ?: "Kayıt işlemi başarısız oldu."

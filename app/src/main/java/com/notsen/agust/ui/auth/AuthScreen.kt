@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import com.notsen.agust.data.repository.SignUpResult
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,8 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    var pendingEmailConfirmation by remember { mutableStateOf<String?>(null) }
+    var isResendingEmail by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -197,6 +201,109 @@ fun AuthScreen(
                                 color = if (isSignUpTab) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp
                             )
+                        }
+                    }
+
+                    // Email Confirmation Notice Banner
+                    if (pendingEmailConfirmation != null) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Email,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Onay E-postası Gönderildi",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { pendingEmailConfirmation = null },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Kapat",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Hesabınız başarıyla oluşturuldu! Supabase projenizde e-posta doğrulaması etkin olduğu için '$pendingEmailConfirmation' adresine bir doğrulama bağlantısı iletildi.",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 18.sp
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Lütfen gelen kutunuzdaki (veya spam klasöründeki) linke tıklayarak hesabınızı onaylayın, ardından şifrenizle giriş yapın.",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 16.sp
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    val targetEmail = pendingEmailConfirmation ?: email
+                                    if (targetEmail.isNotBlank()) {
+                                        isResendingEmail = true
+                                        scope.launch {
+                                            val res = syncManager.resendConfirmationEmail(targetEmail)
+                                            isResendingEmail = false
+                                            res.fold(
+                                                onSuccess = {
+                                                    successMessage = "Doğrulama e-postası tekrar gönderildi. Lütfen gelen kutunuzu kontrol edin."
+                                                },
+                                                onFailure = { ex ->
+                                                    errorMessage = ex.localizedMessage ?: "Tekrar gönderilemedi."
+                                                }
+                                            )
+                                        }
+                                    }
+                                },
+                                enabled = !isResendingEmail,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(
+                                    text = if (isResendingEmail) "Gönderiliyor..." else "Onay E-postasını Tekrar Gönder",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
 
@@ -353,6 +460,36 @@ fun AuthScreen(
                                     Text("Bu E-posta ile Yeni Hesap Aç", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 }
                             }
+
+                            if (!isSignUpTab && (errorMessage?.contains("onay") == true || errorMessage?.contains("doğrulama") == true || errorMessage?.contains("link") == true)) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = {
+                                        if (email.isNotBlank()) {
+                                            isResendingEmail = true
+                                            scope.launch {
+                                                val res = syncManager.resendConfirmationEmail(email)
+                                                isResendingEmail = false
+                                                res.fold(
+                                                    onSuccess = {
+                                                        successMessage = "Doğrulama e-postası tekrar gönderildi. Lütfen gelen kutunuzu (ve spam kutunuzu) kontrol edin."
+                                                    },
+                                                    onFailure = { ex ->
+                                                        errorMessage = ex.localizedMessage ?: "Tekrar gönderilemedi."
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    },
+                                    enabled = !isResendingEmail,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(if (isResendingEmail) "Gönderiliyor..." else "Onay E-postasını Tekrar Gönder", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
                         }
                     }
 
@@ -403,9 +540,19 @@ fun AuthScreen(
                                     val res = syncManager.signUp(email, password)
                                     isLoading = false
                                     res.fold(
-                                        onSuccess = { msg ->
-                                            successMessage = "Hesabınız başarıyla oluşturuldu! Giriş yapılıyor..."
-                                            onAuthSuccess()
+                                        onSuccess = { result ->
+                                            when (result) {
+                                                is SignUpResult.LoggedIn -> {
+                                                    successMessage = "Hesabınız başarıyla oluşturuldu! Giriş yapılıyor..."
+                                                    onAuthSuccess()
+                                                }
+                                                is SignUpResult.ConfirmationRequired -> {
+                                                    pendingEmailConfirmation = result.email
+                                                    isSignUpTab = false
+                                                    errorMessage = null
+                                                    successMessage = null
+                                                }
+                                            }
                                         },
                                         onFailure = { ex ->
                                             errorMessage = ex.localizedMessage ?: "Kayıt işlemi başarısız oldu."
