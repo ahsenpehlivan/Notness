@@ -254,7 +254,7 @@ fun AuthDialog(
                 // Error Message Box
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
@@ -268,6 +268,25 @@ fun AuthDialog(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
+
+                        if (!isSignUpTab && (errorMessage?.contains("Kayıt Ol") == true || errorMessage?.contains("hesap") == true)) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    isSignUpTab = true
+                                    errorMessage = null
+                                    if (passwordConfirm.isBlank()) passwordConfirm = password
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                ),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Bu E-posta ile Kayıt Ol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
                     }
                 }
 

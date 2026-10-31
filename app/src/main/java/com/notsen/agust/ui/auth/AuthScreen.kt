@@ -320,7 +320,7 @@ fun AuthScreen(
                     // Error Message Box
                     if (errorMessage != null) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
@@ -334,6 +334,25 @@ fun AuthScreen(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
+
+                            if (!isSignUpTab && (errorMessage?.contains("Kayıt Ol") == true || errorMessage?.contains("hesap") == true)) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = {
+                                        isSignUpTab = true
+                                        errorMessage = null
+                                        if (passwordConfirm.isBlank()) passwordConfirm = password
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text("Bu E-posta ile Yeni Hesap Aç", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
                         }
                     }
 

@@ -133,6 +133,29 @@ class SupabaseSyncManager(private val context: Context) {
     val isUserLoggedIn: Boolean
         get() = _currentUser.value != null
 
+    private fun sanitizeAuthError(e: Exception, isSignUp: Boolean): Exception {
+        val raw = (e.message ?: e.localizedMessage ?: "").lowercase()
+        val clean = when {
+            raw.contains("invalid login credentials") || raw.contains("invalid_credentials") ->
+                "E-posta veya şifre hatalı. Eğer henüz bu e-posta ile hesap açmadıysanız lütfen üstteki 'Kayıt Ol' sekmesinden kaydolun."
+            raw.contains("user already registered") || raw.contains("already registered") ->
+                "Bu e-posta adresiyle zaten kayıtlı bir hesap var. Lütfen 'Giriş Yap' sekmesinden oturum açın."
+            raw.contains("email not confirmed") ->
+                "E-posta adresi henüz doğrulanmamış. Lütfen gelen kutunuzdaki onay linkine tıklayın veya Supabase üzerinden e-posta doğrulamasını kapatın."
+            raw.contains("password should be at least") || raw.contains("password is too short") ->
+                "Şifreniz çok kısa. Lütfen en az 6 karakterli bir şifre girin."
+            raw.contains("invalid email") || raw.contains("email address is invalid") || raw.contains("unable to validate email") ->
+                "Lütfen geçerli bir e-posta adresi girin."
+            raw.contains("network") || raw.contains("unable to resolve host") || raw.contains("timeout") || raw.contains("connect") ->
+                "İnternet bağlantısı kurulamadı. Lütfen tabletinizin internet bağlantısını kontrol edin."
+            isSignUp ->
+                "Kayıt işlemi tamamlanamadı. Lütfen e-posta ve şifrenizi kontrol edin."
+            else ->
+                "Giriş yapılamadı. Lütfen bilgilerinizi kontrol edip tekrar deneyin."
+        }
+        return Exception(clean)
+    }
+
     suspend fun signUp(email: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
         val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
         try {
@@ -146,7 +169,7 @@ class SupabaseSyncManager(private val context: Context) {
             val emailConfirmed = user?.email ?: email.trim()
             Result.success("Hesap oluşturuldu: $emailConfirmed")
         } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "Kayıt işlemi başarısız"))
+            Result.failure(sanitizeAuthError(e, isSignUp = true))
         }
     }
 
@@ -162,7 +185,7 @@ class SupabaseSyncManager(private val context: Context) {
             setGuestMode(false)
             Result.success("Giriş başarılı: ${user?.email ?: email.trim()}")
         } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "Giriş başarısız. Lütfen bilgilerinizi kontrol edin."))
+            Result.failure(sanitizeAuthError(e, isSignUp = false))
         }
     }
 
