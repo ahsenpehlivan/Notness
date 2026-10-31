@@ -3,15 +3,17 @@ package com.notsen.agust.engine.canvas
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.notsen.agust.data.model.DrawingStroke
-import com.notsen.agust.data.model.StrokePoint
 import com.notsen.agust.data.model.EraserMode
+import com.notsen.agust.data.model.StrokePoint
 import com.notsen.agust.data.model.ToolType
 import java.util.UUID
 import kotlin.math.hypot
@@ -35,7 +37,6 @@ class CanvasState(
     // Active page for single-page mode or currently drawing page
     var activeStrokePageIndex by mutableIntStateOf(0)
 
-    // Backward-compatibility: returns strokes of current active page
     val strokes: List<DrawingStroke>
         get() = pageStrokesMap[activeStrokePageIndex] ?: emptyList()
 
@@ -43,18 +44,25 @@ class CanvasState(
 
     var activeTool by mutableStateOf(ToolType.PEN)
     var isHandToolActive by mutableStateOf(false) // Pan/scroll with 1 finger
-    var isContinuousMode by mutableStateOf(true) // Alt alta dikey sürekli kaydırma (default)
+    var isContinuousMode by mutableStateOf(true) // Continuous scroll mode
+    var isAutoShapeEnabled by mutableStateOf(true) // Smart shape recognition
 
     var activeColor by mutableStateOf(Color(0xFF0F172A)) // Slate 900
     var strokeWidth by mutableStateOf(3.5f)
     var highlighterWidth by mutableStateOf(24f)
-        var eraserWidth by mutableStateOf(20f)
+    var eraserWidth by mutableStateOf(20f)
     var eraserMode by mutableStateOf(EraserMode.STROKE)
 
     var stylusOnlyMode by mutableStateOf(true)
 
     var zoom by mutableFloatStateOf(1.0f)
     var panOffset by mutableStateOf(Offset.Zero)
+
+    // Lasso Selection State
+    val selectedStrokes = mutableStateListOf<DrawingStroke>()
+    var selectionBounds by mutableStateOf<Rect?>(null)
+    var selectionPageIndex by mutableIntStateOf(0)
+    var isDraggingSelection by mutableStateOf(false)
 
     private val undoStack = mutableListOf<CanvasAction>()
     private val redoStack = mutableListOf<CanvasAction>()
@@ -100,11 +108,25 @@ class CanvasState(
         redoStack.clear()
         erasedInCurrentGesture.clear()
         currentStroke = null
+        clearSelection()
         notifyHistoryChanged()
     }
 
     fun startStroke(pageIndex: Int, point: StrokePoint) {
         activeStrokePageIndex = pageIndex
+
+        if (activeTool == ToolType.LASSO) {
+            currentStroke = DrawingStroke(
+                id = UUID.randomUUID().toString(),
+                points = listOf(point),
+                colorHex = 0xFFE63946,
+                strokeWidth = 2.5f,
+                tool = ToolType.LASSO,
+                alpha = 0.9f
+            )
+            return
+        }
+
         val width = when (activeTool) {
             ToolType.HIGHLIGHTER -> highlighterWidth
             ToolType.ERASER -> eraserWidth
@@ -148,15 +170,29 @@ class CanvasState(
     fun endStroke(): Int? {
         val stroke = currentStroke ?: return null
         val targetPage = activeStrokePageIndex
+
+        if (stroke.tool == ToolType.LASSO) {
+            selectWithLasso(targetPage, stroke.points)
+            currentStroke = null
+            return targetPage
+        }
+
         if (stroke.points.size > 1 || stroke.points.isNotEmpty()) {
+            // Apply Smart Shape recognition if enabled and user was using normal pen/marker
+            val finalStroke = if (isAutoShapeEnabled && (stroke.tool == ToolType.PEN || stroke.tool == ToolType.FOUNTAIN || stroke.tool == ToolType.BRUSH)) {
+                recognizeShape(stroke)
+            } else {
+                stroke
+            }
+
             val list = pageStrokesMap[targetPage]?.toMutableList() ?: mutableListOf()
-            list.add(stroke)
+            list.add(finalStroke)
             pageStrokesMap[targetPage] = list
 
             if (undoStack.size >= 100) {
                 undoStack.removeAt(0)
             }
-            undoStack.add(CanvasAction.AddStroke(targetPage, stroke))
+            undoStack.add(CanvasAction.AddStroke(targetPage, finalStroke))
             redoStack.clear()
             notifyHistoryChanged()
         }
@@ -164,6 +200,211 @@ class CanvasState(
         return targetPage
     }
 
+    // --- Smart Shape Recognition ---
+    private fun recognizeShape(stroke: DrawingStroke): DrawingStroke {
+        val pts = stroke.points
+        if (pts.size < 6) return stroke
+
+        val pStart = pts.first()
+        val pEnd = pts.last()
+
+        var totalLen = 0f
+        for (i in 1 until pts.size) {
+            totalLen += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        }
+        if (totalLen < 30f) return stroke
+
+        val directDist = hypot(pEnd.x - pStart.x, pEnd.y - pStart.y)
+
+        // 1. Straight Line Check
+        if (directDist / totalLen > 0.88f) {
+            val dx = pEnd.x - pStart.x
+            val dy = pEnd.y - pStart.y
+            var maxDev = 0f
+            for (p in pts) {
+                val dist = kotlin.math.abs(dy * p.x - dx * p.y + pEnd.x * pStart.y - pEnd.y * pStart.x) / directDist
+                if (dist > maxDev) maxDev = dist
+            }
+            if (maxDev < 26f) {
+                return stroke.copy(
+                    tool = ToolType.SHAPE_LINE,
+                    points = listOf(pStart, pEnd)
+                )
+            }
+        }
+
+        // 2. Closed Loop Check (Circle/Ellipse or Rectangle)
+        if (directDist < totalLen * 0.28f && pts.size >= 10) {
+            var minX = Float.MAX_VALUE
+            var maxX = Float.MIN_VALUE
+            var minY = Float.MAX_VALUE
+            var maxY = Float.MIN_VALUE
+            for (p in pts) {
+                if (p.x < minX) minX = p.x
+                if (p.x > maxX) maxX = p.x
+                if (p.y < minY) minY = p.y
+                if (p.y > maxY) maxY = p.y
+            }
+            val w = maxX - minX
+            val h = maxY - minY
+            if (w > 36f && h > 36f) {
+                val cx = (minX + maxX) / 2f
+                val cy = (minY + maxY) / 2f
+                val rx = w / 2f
+                val ry = h / 2f
+
+                var radDevSum = 0f
+                for (p in pts) {
+                    val normDist = hypot((p.x - cx) / rx, (p.y - cy) / ry)
+                    radDevSum += kotlin.math.abs(normDist - 1.0f)
+                }
+                val avgDev = radDevSum / pts.size
+                if (avgDev < 0.24f) {
+                    return stroke.copy(
+                        tool = ToolType.SHAPE_CIRCLE,
+                        points = listOf(StrokePoint(minX, minY), StrokePoint(maxX, maxY))
+                    )
+                }
+
+                // If roughly rectangular
+                val ratio = w / h
+                if (ratio in 0.3f..3.5f) {
+                    return stroke.copy(
+                        tool = ToolType.SHAPE_RECTANGLE,
+                        points = listOf(StrokePoint(minX, minY), StrokePoint(maxX, maxY))
+                    )
+                }
+            }
+        }
+
+        return stroke
+    }
+
+    // --- Lasso Selection Methods ---
+    fun selectWithLasso(pageIndex: Int, lassoPoints: List<StrokePoint>) {
+        if (lassoPoints.size < 3) return
+        selectionPageIndex = pageIndex
+        selectedStrokes.clear()
+
+        var lMinX = Float.MAX_VALUE; var lMaxX = Float.MIN_VALUE
+        var lMinY = Float.MAX_VALUE; var lMaxY = Float.MIN_VALUE
+        for (p in lassoPoints) {
+            if (p.x < lMinX) lMinX = p.x
+            if (p.x > lMaxX) lMaxX = p.x
+            if (p.y < lMinY) lMinY = p.y
+            if (p.y > lMaxY) lMaxY = p.y
+        }
+
+        val pageStrokes = pageStrokesMap[pageIndex] ?: emptyList()
+        val matched = mutableListOf<DrawingStroke>()
+
+        for (stroke in pageStrokes) {
+            var sMinX = Float.MAX_VALUE; var sMaxX = Float.MIN_VALUE
+            var sMinY = Float.MAX_VALUE; var sMaxY = Float.MIN_VALUE
+            for (p in stroke.points) {
+                if (p.x < sMinX) sMinX = p.x
+                if (p.x > sMaxX) sMaxX = p.x
+                if (p.y < sMinY) sMinY = p.y
+                if (p.y > sMaxY) sMaxY = p.y
+            }
+            val sCenterX = (sMinX + sMaxX) / 2f
+            val sCenterY = (sMinY + sMaxY) / 2f
+
+            if (sCenterX in lMinX..lMaxX && sCenterY in lMinY..lMaxY) {
+                matched.add(stroke)
+            }
+        }
+
+        if (matched.isNotEmpty()) {
+            selectedStrokes.addAll(matched)
+            computeSelectionBounds()
+        } else {
+            selectionBounds = null
+        }
+    }
+
+    private fun computeSelectionBounds() {
+        if (selectedStrokes.isEmpty()) {
+            selectionBounds = null
+            return
+        }
+        var minX = Float.MAX_VALUE; var maxX = Float.MIN_VALUE
+        var minY = Float.MAX_VALUE; var maxY = Float.MIN_VALUE
+        for (s in selectedStrokes) {
+            for (p in s.points) {
+                if (p.x < minX) minX = p.x
+                if (p.x > maxX) maxX = p.x
+                if (p.y < minY) minY = p.y
+                if (p.y > maxY) maxY = p.y
+            }
+        }
+        selectionBounds = Rect(
+            left = minX - 12f,
+            top = minY - 12f,
+            right = maxX + 12f,
+            bottom = maxY + 12f
+        )
+    }
+
+    fun moveSelectedStrokes(pageIndex: Int, dx: Float, dy: Float) {
+        if (selectedStrokes.isEmpty()) return
+        val pageList = pageStrokesMap[pageIndex]?.toMutableList() ?: return
+
+        val updatedSelected = mutableListOf<DrawingStroke>()
+        for (s in selectedStrokes) {
+            val movedPoints = s.points.map { StrokePoint(it.x + dx, it.y + dy, it.pressure) }
+            val movedStroke = s.copy(points = movedPoints)
+            val idx = pageList.indexOfFirst { it.id == s.id }
+            if (idx != -1) {
+                pageList[idx] = movedStroke
+            }
+            updatedSelected.add(movedStroke)
+        }
+        pageStrokesMap[pageIndex] = pageList
+        selectedStrokes.clear()
+        selectedStrokes.addAll(updatedSelected)
+        computeSelectionBounds()
+        notifyHistoryChanged()
+    }
+
+    fun deleteSelectedStrokes(pageIndex: Int) {
+        if (selectedStrokes.isEmpty()) return
+        val pageList = pageStrokesMap[pageIndex]?.toMutableList() ?: return
+        val toDelete = selectedStrokes.toList()
+        pageList.removeAll { s -> toDelete.any { it.id == s.id } }
+        pageStrokesMap[pageIndex] = pageList
+        undoStack.add(CanvasAction.RemoveStrokes(pageIndex, toDelete))
+        redoStack.clear()
+        clearSelection()
+        notifyHistoryChanged()
+    }
+
+    fun changeSelectedColor(pageIndex: Int, newColor: Color) {
+        if (selectedStrokes.isEmpty()) return
+        val pageList = pageStrokesMap[pageIndex]?.toMutableList() ?: return
+        val argb = newColor.toArgb().toLong()
+        val updated = mutableListOf<DrawingStroke>()
+        for (s in selectedStrokes) {
+            val newS = s.copy(colorHex = argb)
+            val idx = pageList.indexOfFirst { it.id == s.id }
+            if (idx != -1) {
+                pageList[idx] = newS
+            }
+            updated.add(newS)
+        }
+        pageStrokesMap[pageIndex] = pageList
+        selectedStrokes.clear()
+        selectedStrokes.addAll(updated)
+        notifyHistoryChanged()
+    }
+
+    fun clearSelection() {
+        selectedStrokes.clear()
+        selectionBounds = null
+        isDraggingSelection = false
+    }
+
+    // --- Eraser Gestures ---
     fun startEraserGesture(pageIndex: Int, point: StrokePoint) {
         activeEraserPageIndex = pageIndex
         erasedInCurrentGesture.clear()
@@ -178,7 +419,7 @@ class CanvasState(
         val list = pageStrokesMap[pageIndex] ?: return
         if (list.isEmpty()) return
 
-                val threshold = if (eraserMode == EraserMode.STROKE) {
+        val threshold = if (eraserMode == EraserMode.STROKE) {
             (eraserWidth * 1.5f).coerceAtLeast(24f)
         } else {
             (eraserWidth * 0.8f).coerceAtLeast(14f)
@@ -261,16 +502,17 @@ class CanvasState(
                     action.pageIndex
                 }
             }
+            clearSelection()
             notifyHistoryChanged()
             return pageIdx
         }
 
-        // Direct fallback: if undoStack was empty but current page has strokes
         val currentList = pageStrokesMap[activeStrokePageIndex]?.toMutableList()
         if (!currentList.isNullOrEmpty()) {
             val lastStroke = currentList.removeAt(currentList.lastIndex)
             pageStrokesMap[activeStrokePageIndex] = currentList
             redoStack.add(CanvasAction.AddStroke(activeStrokePageIndex, lastStroke))
+            clearSelection()
             notifyHistoryChanged()
             return activeStrokePageIndex
         }
@@ -301,6 +543,7 @@ class CanvasState(
                     action.pageIndex
                 }
             }
+            clearSelection()
             notifyHistoryChanged()
             return pageIdx
         }
@@ -317,6 +560,7 @@ class CanvasState(
             }
             undoStack.add(CanvasAction.ClearAll(pageIndex, all))
             redoStack.clear()
+            clearSelection()
             notifyHistoryChanged()
             return pageIndex
         }

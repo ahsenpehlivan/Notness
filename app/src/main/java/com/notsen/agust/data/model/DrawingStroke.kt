@@ -14,7 +14,8 @@ enum class ToolType {
     SHAPE_RECTANGLE,  // Dikdörtgen / Kutu
     SHAPE_CIRCLE,     // Daire / Elips
     SHAPE_TRIANGLE,   // Üçgen
-    ERASER            // Silgi
+    ERASER,           // Silgi
+    LASSO             // Kement Aracı (Seçme ve Taşıma)
 }
 
 @Serializable

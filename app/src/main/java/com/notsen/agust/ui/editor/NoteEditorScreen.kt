@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,19 +32,22 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BorderColor
-import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ChangeHistory
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -98,16 +102,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
-val QuickPaletteColors = listOf(
+val CleanPaletteColors = listOf(
     Color(0xFF0F172A), // Klasik Siyah
-    Color(0xFFE63946), // Notsen Mercan Kırmızısı
+    Color(0xFFE63946), // Notsen Mercan
     Color(0xFF2563EB), // Mavi
     Color(0xFF16A34A), // Yeşil
-    Color(0xFF9333EA), // Mor
-    Color(0xFFEA580C), // Turuncu
-    Color(0xFFFACC15), // Fosforlu Sarı
-    Color(0xFF4ADE80), // Fosforlu Yeşil
-    Color(0xFFF472B6)  // Fosforlu Pembe
+    Color(0xFFFACC15)  // Vurgu Sarısı
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,8 +134,9 @@ fun NoteEditorScreen(
 
     var showThicknessMenu by remember { mutableStateOf(false) }
     var showShapesMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
-    var showTemplateMenu by remember { mutableStateOf(false) }
+    var showPageManager by remember { mutableStateOf(false) }
     var currentTemplate by remember { mutableStateOf(document.defaultTemplate) }
     var isExporting by remember { mutableStateOf(false) }
 
@@ -254,7 +255,7 @@ fun NoteEditorScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // --- TOP TOOLBAR ---
+        // --- CLEAN TABLET TOOLBAR ---
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -263,57 +264,67 @@ fun NoteEditorScreen(
             tonalElevation = 1.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Tier 1: Title, Page indicator, View Mode Toggle, Undo/Redo & Actions
+                // Tier 1: Document Title, Page Pill, Undo/Redo & More Menu
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = {
                         saveAllPages()
                         onBack()
-                    }) {
+                    }, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Geri",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                        Text(
-                            text = document.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Sayfa ${currentPageIndex + 1} / $totalPages",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
-                        )
-                    }
-
-                    // View Mode Toggle Button
-                    IconButton(
-                        onClick = {
-                            canvasState.isContinuousMode = !canvasState.isContinuousMode
-                            if (!canvasState.isContinuousMode) {
-                                canvasState.activeStrokePageIndex = currentPageIndex
-                            }
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (canvasState.isContinuousMode) Icons.Default.ViewAgenda else Icons.Default.Description,
-                            contentDescription = if (canvasState.isContinuousMode) "Dikey Akış" else "Tek Sayfa",
-                            tint = if (canvasState.isContinuousMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Title & Clickable Page Manager Pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = document.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        // Page Manager Trigger Pill
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                                .clickable { showPageManager = true }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.GridOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Sayfa ${currentPageIndex + 1} / $totalPages",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
 
                     // Undo
@@ -331,7 +342,7 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.Undo,
                             contentDescription = "Geri Al",
-                            tint = if (canvasState.canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            tint = if (canvasState.canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -351,204 +362,148 @@ fun NoteEditorScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.Redo,
                             contentDescription = "İleri Al",
-                            tint = if (canvasState.canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            tint = if (canvasState.canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    // Reset Zoom
+                    // Continuous / Single Page Mode Toggle
                     IconButton(
-                        onClick = { canvasState.resetZoom() },
+                        onClick = {
+                            canvasState.isContinuousMode = !canvasState.isContinuousMode
+                            if (!canvasState.isContinuousMode) {
+                                canvasState.activeStrokePageIndex = currentPageIndex
+                            }
+                        },
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            Icons.Default.RestartAlt,
-                            contentDescription = "Yakınlaştırmayı Sıfırla",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = if (canvasState.isContinuousMode) Icons.Default.ViewAgenda else Icons.Default.Description,
+                            contentDescription = if (canvasState.isContinuousMode) "Dikey Akış" else "Tek Sayfa",
+                            tint = if (canvasState.isContinuousMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    // Template Selector Menu
+                    // More Menu (Clear page, reset zoom, share PDF)
                     Box {
                         IconButton(
-                            onClick = { showTemplateMenu = true },
+                            onClick = { showMoreMenu = true },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                Icons.Default.GridOn,
-                                contentDescription = "Sayfa Şablonu",
+                                Icons.Default.MoreVert,
+                                contentDescription = "Daha Fazla",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
 
                         DropdownMenu(
-                            expanded = showTemplateMenu,
-                            onDismissRequest = { showTemplateMenu = false }
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.GRID) "✓ Kareli Kağıt" else "Kareli Kağıt") },
+                                text = { Text("Sayfayı Temizle") },
+                                leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = {
-                                    currentTemplate = PageTemplate.GRID
-                                    showTemplateMenu = false
-                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.GRID) }
+                                    showMoreMenu = false
+                                    val targetPage = if (canvasState.isContinuousMode) currentPageIndex else canvasState.activeStrokePageIndex
+                                    canvasState.clearPage(targetPage)
+                                    scope.launch {
+                                        storage.savePageAnnotations(document.id, targetPage, emptyList())
+                                    }
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.LINED) "✓ Çizgili Kağıt" else "Çizgili Kağıt") },
+                                text = { Text("Yakınlaştırmayı Sıfırla") },
+                                leadingIcon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
                                 onClick = {
-                                    currentTemplate = PageTemplate.LINED
-                                    showTemplateMenu = false
-                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.LINED) }
+                                    showMoreMenu = false
+                                    canvasState.resetZoom()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.BLANK) "✓ Düz Beyaz" else "Düz Beyaz") },
+                                text = { Text("PDF Dışa Aktar & Paylaş") },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                                 onClick = {
-                                    currentTemplate = PageTemplate.BLANK
-                                    showTemplateMenu = false
-                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.BLANK) }
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (currentTemplate == PageTemplate.DOTTED) "✓ Noktalı Kağıt" else "Noktalı Kağıt") },
-                                onClick = {
-                                    currentTemplate = PageTemplate.DOTTED
-                                    showTemplateMenu = false
-                                    scope.launch { repo.updateDocumentTemplate(document.id, PageTemplate.DOTTED) }
+                                    showMoreMenu = false
+                                    if (!isExporting) {
+                                        isExporting = true
+                                        scope.launch {
+                                            try {
+                                                Toast.makeText(context, "PDF hazırlanıyor...", Toast.LENGTH_SHORT).show()
+                                                for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
+                                                    storage.savePageAnnotations(document.id, pageIdx, strokes)
+                                                }
+                                                val exportedPdf = PdfExportHelper.exportDocumentWithAnnotations(
+                                                    context = context,
+                                                    document = document,
+                                                    storageManager = storage,
+                                                    totalPageCount = totalPages,
+                                                    template = currentTemplate
+                                                )
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    exportedPdf
+                                                )
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "application/pdf"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(shareIntent, "Ders Notunu Paylaş"))
+                                            } catch (e: Exception) {
+                                                e.printStackTrace()
+                                                Toast.makeText(context, "Hata: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                                            } finally {
+                                                isExporting = false
+                                            }
+                                        }
+                                    }
                                 }
                             )
                         }
-                    }
-
-                    // Export / Share PDF
-                    IconButton(
-                        onClick = {
-                            if (!isExporting) {
-                                isExporting = true
-                                scope.launch {
-                                    try {
-                                        Toast.makeText(context, "PDF hazırlanıyor...", Toast.LENGTH_SHORT).show()
-                                        for ((pageIdx, strokes) in canvasState.pageStrokesMap) {
-                                            storage.savePageAnnotations(document.id, pageIdx, strokes)
-                                        }
-                                        val exportedPdf = PdfExportHelper.exportDocumentWithAnnotations(
-                                            context = context,
-                                            document = document,
-                                            storageManager = storage,
-                                            totalPageCount = totalPages,
-                                            template = currentTemplate
-                                        )
-                                        val uri = FileProvider.getUriForFile(
-                                            context,
-                                            "${context.packageName}.fileprovider",
-                                            exportedPdf
-                                        )
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "application/pdf"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, "Notu PDF Olarak Paylaş"))
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                        Toast.makeText(context, "Dışa aktarma hatası: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                                    } finally {
-                                        isExporting = false
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Share,
-                            contentDescription = "PDF Paylaş",
-                            tint = if (isExporting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Clear Page
-                    IconButton(
-                        onClick = {
-                            val targetPage = if (canvasState.isContinuousMode) currentPageIndex else canvasState.activeStrokePageIndex
-                            canvasState.clearPage(targetPage)
-                            scope.launch {
-                                storage.savePageAnnotations(document.id, targetPage, emptyList())
-                            }
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.DeleteSweep,
-                            contentDescription = "Sayfayı Temizle",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                // Tier 2: Scrollable Tools (Hand/Pan, Pens, Shapes, Eraser, Colors, Thickness, Stylus Mode)
+                // Tier 2: Clean Drawing Tools & Quick Palette
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Hand / Pan Tool
+                    // Hand/Pan Tool
                     ToolButton(
                         icon = Icons.Default.PanTool,
                         label = "Kaydır",
                         isSelected = canvasState.isHandToolActive,
-                        onClick = {
-                            canvasState.isHandToolActive = !canvasState.isHandToolActive
-                        }
+                        onClick = { canvasState.isHandToolActive = !canvasState.isHandToolActive }
                     )
 
-                    Box(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
+                    DividerPill()
 
-                    // Pen Tools
+                    // Pen Tool
                     ToolButton(
                         icon = Icons.Default.Edit,
-                        label = "Tükenmez",
+                        label = "Kalem",
                         isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.PEN,
                         onClick = {
                             canvasState.isHandToolActive = false
                             canvasState.activeTool = ToolType.PEN
                         }
                     )
-                    ToolButton(
-                        icon = Icons.Default.BorderColor,
-                        label = "Dolma",
-                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.FOUNTAIN,
-                        onClick = {
-                            canvasState.isHandToolActive = false
-                            canvasState.activeTool = ToolType.FOUNTAIN
-                        }
-                    )
-                    ToolButton(
-                        icon = Icons.Default.Brush,
-                        label = "Fırça",
-                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.BRUSH,
-                        onClick = {
-                            canvasState.isHandToolActive = false
-                            canvasState.activeTool = ToolType.BRUSH
-                        }
-                    )
+
+                    // Highlighter Tool
                     ToolButton(
                         icon = Icons.Default.Highlight,
-                        label = "Fosforlu",
+                        label = "Vurgulayıcı",
                         isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.HIGHLIGHTER,
                         onClick = {
                             canvasState.isHandToolActive = false
@@ -556,88 +511,65 @@ fun NoteEditorScreen(
                         }
                     )
 
-                    // Shapes Dropdown
-                    val isShapeActive = !canvasState.isHandToolActive && canvasState.isShapeTool(canvasState.activeTool)
+                    // Shape Tool with Auto-Snap & Geometry Menu
+                    val isShapeActive = !canvasState.isHandToolActive && (canvasState.isShapeTool(canvasState.activeTool) || canvasState.isAutoShapeEnabled)
                     Box {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isShapeActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                    else Color.Transparent
-                                )
-                                .clickable {
-                                    canvasState.isHandToolActive = false
-                                    showShapesMenu = true
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = when (canvasState.activeTool) {
-                                    ToolType.SHAPE_LINE -> Icons.AutoMirrored.Filled.ShowChart
-                                    ToolType.SHAPE_ARROW -> Icons.AutoMirrored.Filled.ArrowForward
-                                    ToolType.SHAPE_RECTANGLE -> Icons.Default.CropSquare
-                                    ToolType.SHAPE_CIRCLE -> Icons.Default.RadioButtonUnchecked
-                                    ToolType.SHAPE_TRIANGLE -> Icons.Default.ChangeHistory
-                                    else -> Icons.Default.Category
-                                },
-                                contentDescription = "Şekiller",
-                                tint = if (isShapeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = when (canvasState.activeTool) {
-                                    ToolType.SHAPE_LINE -> "Çizgi"
-                                    ToolType.SHAPE_ARROW -> "Ok"
-                                    ToolType.SHAPE_RECTANGLE -> "Kutu"
-                                    ToolType.SHAPE_CIRCLE -> "Daire"
-                                    ToolType.SHAPE_TRIANGLE -> "Üçgen"
-                                    else -> "Şekil"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = if (isShapeActive) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isShapeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        ToolButton(
+                            icon = Icons.Default.AutoFixHigh,
+                            label = if (canvasState.isAutoShapeEnabled) "Şekil (Akıllı)" else "Şekil",
+                            isSelected = isShapeActive,
+                            onClick = {
+                                canvasState.isHandToolActive = false
+                                showShapesMenu = true
+                            }
+                        )
 
                         DropdownMenu(
                             expanded = showShapesMenu,
                             onDismissRequest = { showShapesMenu = false }
                         ) {
                             DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (canvasState.isAutoShapeEnabled) "✓ Otomatik Şekil Tanıma (Aktif)" else "Otomatik Şekil Tanıma",
+                                        fontWeight = if (canvasState.isAutoShapeEnabled) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = {
+                                    canvasState.isAutoShapeEnabled = !canvasState.isAutoShapeEnabled
+                                    showShapesMenu = false
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
                                 text = { Text("Düz Çizgi") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null) },
                                 onClick = {
-                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_LINE
                                     showShapesMenu = false
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Ok") },
+                                text = { Text("Ok İşareti") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) },
                                 onClick = {
-                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_ARROW
                                     showShapesMenu = false
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Dikdörtgen") },
+                                text = { Text("Dikdörtgen / Kutu") },
                                 leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
                                 onClick = {
-                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_RECTANGLE
                                     showShapesMenu = false
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Daire") },
+                                text = { Text("Daire / Elips") },
                                 leadingIcon = { Icon(Icons.Default.RadioButtonUnchecked, contentDescription = null) },
                                 onClick = {
-                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_CIRCLE
                                     showShapesMenu = false
                                 }
@@ -646,7 +578,6 @@ fun NoteEditorScreen(
                                 text = { Text("Üçgen") },
                                 leadingIcon = { Icon(Icons.Default.ChangeHistory, contentDescription = null) },
                                 onClick = {
-                                    canvasState.isHandToolActive = false
                                     canvasState.activeTool = ToolType.SHAPE_TRIANGLE
                                     showShapesMenu = false
                                 }
@@ -654,7 +585,18 @@ fun NoteEditorScreen(
                         }
                     }
 
-                    // Eraser Tool with Stroke/Precision Toggle
+                    // Lasso Tool (Kement)
+                    ToolButton(
+                        icon = Icons.Default.Gesture,
+                        label = "Kement",
+                        isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.LASSO,
+                        onClick = {
+                            canvasState.isHandToolActive = false
+                            canvasState.activeTool = ToolType.LASSO
+                        }
+                    )
+
+                    // Eraser Tool
                     val isEraserActive = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER
                     ToolButton(
                         icon = if (canvasState.eraserMode == EraserMode.STROKE) Icons.Default.CleaningServices else Icons.Default.AutoFixHigh,
@@ -670,23 +612,18 @@ fun NoteEditorScreen(
                         }
                     )
 
-                    Box(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
+                    DividerPill()
 
-                    // Quick Palette Chips & Palette Trigger
+                    // Quick Palette Colors
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        QuickPaletteColors.forEach { col ->
+                        CleanPaletteColors.forEach { col ->
                             val isSelected = canvasState.activeColor == col
                             Box(
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(24.dp)
                                     .clip(CircleShape)
                                     .background(col)
                                     .clickable { canvasState.activeColor = col }
@@ -697,47 +634,43 @@ fun NoteEditorScreen(
                             )
                         }
 
-                        // Full Palette Picker Button
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { showColorPicker = true },
-                            contentAlignment = Alignment.Center
+                        IconButton(
+                            onClick = { showColorPicker = true },
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = "Tüm Renkler",
-                                tint = MaterialTheme.colorScheme.onSurface,
+                                Icons.Default.Palette,
+                                contentDescription = "Renk Paleti",
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
+                    DividerPill()
 
-                    // Stroke Thickness Button
+                    // Stroke Thickness Indicator
                     Box {
-                        Button(
-                            onClick = { showThicknessMenu = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { showThicknessMenu = true }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(canvasState.strokeWidth.coerceIn(4f, 14f).dp)
+                                    .clip(CircleShape)
+                                    .background(canvasState.activeColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${canvasState.strokeWidth.toInt()}px Kalınlık",
+                                text = "${canvasState.strokeWidth.toInt()}px",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
@@ -745,25 +678,19 @@ fun NoteEditorScreen(
                             expanded = showThicknessMenu,
                             onDismissRequest = { showThicknessMenu = false }
                         ) {
-                            Column(modifier = Modifier.padding(16.dp).width(180.dp)) {
-                                Text("Çizgi: ${canvasState.strokeWidth.toInt()}px", style = MaterialTheme.typography.bodySmall)
+                            Column(modifier = Modifier.padding(14.dp).width(180.dp)) {
+                                Text(text = "Kalem Kalınlığı", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Slider(
                                     value = canvasState.strokeWidth,
                                     onValueChange = { canvasState.strokeWidth = it },
-                                    valueRange = 1f..30f
+                                    valueRange = 1f..25f
                                 )
                             }
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
-
-                    // Stylus / Palm Rejection Toggle
+                    // Stylus Only (Palm Rejection) Mode Toggle
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -773,17 +700,17 @@ fun NoteEditorScreen(
                                 else MaterialTheme.colorScheme.surfaceVariant
                             )
                             .clickable { canvasState.stylusOnlyMode = !canvasState.stylusOnlyMode }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            imageVector = if (canvasState.stylusOnlyMode) Icons.Default.PanTool else Icons.Default.Gesture,
+                            imageVector = Icons.Default.BorderColor,
                             contentDescription = null,
                             tint = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (canvasState.stylusOnlyMode) "Stylus Modu (Aktif)" else "Parmakla Çiz",
+                            text = if (canvasState.stylusOnlyMode) "Stylus Modu" else "Parmak Modu",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -825,22 +752,94 @@ fun NoteEditorScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Floating Zoom Indicator
+            // Zoom Percent Indicator
             if (canvasState.zoom != 1.0f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(16.dp)
+                        .padding(14.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.65f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "%${(canvasState.zoom * 100).toInt()}",
                         color = Color.White,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            // Floating Lasso Selection Toolbar (appears only when strokes are selected)
+            if (canvasState.selectionBounds != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 80.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    shadowElevation = 8.dp,
+                    tonalElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "${canvasState.selectedStrokes.size} çizim seçildi",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        // Change Color
+                        IconButton(
+                            onClick = { showColorPicker = true },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Palette,
+                                contentDescription = "Renk Değiştir",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        // Delete
+                        IconButton(
+                            onClick = {
+                                val p = canvasState.selectionPageIndex
+                                canvasState.deleteSelectedStrokes(p)
+                                scope.launch {
+                                    storage.savePageAnnotations(document.id, p, canvasState.getPageStrokes(p))
+                                }
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Sil",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        // Deselect
+                        IconButton(
+                            onClick = { canvasState.clearSelection() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Bırak",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -848,7 +847,7 @@ fun NoteEditorScreen(
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 20.dp),
+                    .padding(bottom = 18.dp),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -856,17 +855,19 @@ fun NoteEditorScreen(
                 tonalElevation = 2.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
                         onClick = { scrollToPage(currentPageIndex - 1) },
-                        enabled = currentPageIndex > 0
+                        enabled = currentPageIndex > 0,
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             Icons.Default.ChevronLeft,
                             contentDescription = "Önceki Sayfa",
-                            tint = if (currentPageIndex > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                            tint = if (currentPageIndex > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -874,47 +875,80 @@ fun NoteEditorScreen(
                         text = "${currentPageIndex + 1} / $totalPages",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier
+                            .clickable { showPageManager = true }
+                            .padding(horizontal = 8.dp)
                     )
 
                     IconButton(
                         onClick = { scrollToPage(currentPageIndex + 1) },
-                        enabled = currentPageIndex < totalPages - 1
+                        enabled = currentPageIndex < totalPages - 1,
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             Icons.Default.ChevronRight,
                             contentDescription = "Sonraki Sayfa",
-                            tint = if (currentPageIndex < totalPages - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                            tint = if (currentPageIndex < totalPages - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    // Notebooks: Add Page Button
-                    if (document.type == DocumentType.NOTEBOOK) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    val newCount = repo.incrementPageCount(document.id)
-                                    totalPages = newCount
-                                    pageAspectRatios[newCount - 1] = 2262f / 1600f
-                                    scrollToPage(newCount - 1)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Yeni Sayfa", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    IconButton(
+                        onClick = { showPageManager = true },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.GridOn,
+                            contentDescription = "Sayfalar",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
         }
+    }
+
+    // Page Manager BottomSheet
+    if (showPageManager) {
+        PageManagerBottomSheet(
+            currentPageIndex = currentPageIndex,
+            totalPages = totalPages,
+            template = currentTemplate,
+            onDismiss = { showPageManager = false },
+            onSelectPage = { pageIdx -> scrollToPage(pageIdx) },
+            onAddPage = { newTemplate ->
+                scope.launch {
+                    val newCount = repo.incrementPageCount(document.id)
+                    totalPages = newCount
+                    pageAspectRatios[newCount - 1] = 2262f / 1600f
+                    scrollToPage(newCount - 1)
+                }
+            },
+            onDeletePage = { pageToDelete ->
+                if (totalPages > 1) {
+                    scope.launch {
+                        // Shift strokes down from deleted page onwards
+                        val currentMap = canvasState.pageStrokesMap.toMap()
+                        canvasState.pageStrokesMap.clear()
+                        for (i in 0 until totalPages) {
+                            if (i < pageToDelete) {
+                                currentMap[i]?.let { canvasState.setPageStrokes(i, it) }
+                            } else if (i > pageToDelete) {
+                                currentMap[i]?.let { canvasState.setPageStrokes(i - 1, it) }
+                            }
+                        }
+                        val newCount = totalPages - 1
+                        totalPages = newCount
+                        repo.updatePageCount(document.id, newCount)
+                        scrollToPage(pageToDelete.coerceAtMost(newCount - 1))
+                        saveAllPages()
+                    }
+                }
+            }
+        )
     }
 
     if (showColorPicker) {
@@ -923,6 +957,16 @@ fun NoteEditorScreen(
             onDismiss = { showColorPicker = false },
             onColorSelected = { newColor ->
                 canvasState.activeColor = newColor
+                if (canvasState.selectionBounds != null) {
+                    canvasState.changeSelectedColor(canvasState.selectionPageIndex, newColor)
+                    scope.launch {
+                        storage.savePageAnnotations(
+                            document.id,
+                            canvasState.selectionPageIndex,
+                            canvasState.getPageStrokes(canvasState.selectionPageIndex)
+                        )
+                    }
+                }
             }
         )
     }
@@ -950,14 +994,24 @@ private fun ToolButton(
             imageVector = icon,
             contentDescription = label,
             tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(17.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = label,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            fontSize = 11.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+@Composable
+private fun DividerPill() {
+    Box(
+        modifier = Modifier
+            .height(20.dp)
+            .width(1.dp)
+            .background(MaterialTheme.colorScheme.outline)
+    )
 }

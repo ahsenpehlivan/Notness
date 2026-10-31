@@ -3,10 +3,10 @@ package com.notsen.agust.engine.canvas
 import android.graphics.Bitmap
 import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -69,6 +70,9 @@ fun TabletDrawingCanvas(
     var canvasWidth by remember { mutableFloatStateOf(1080f) }
     var canvasHeight by remember { mutableFloatStateOf(1920f) }
 
+    var lastLassoDragX by remember { mutableFloatStateOf(0f) }
+    var lastLassoDragY by remember { mutableFloatStateOf(0f) }
+
     // Precalculate vertical positions of each page in continuous scroll mode
     val pageBoundsList = remember(totalPages, paperWidth, paperHeight, pageAspectRatios, pageSpacing) {
         val list = mutableListOf<PageBounds>()
@@ -100,7 +104,7 @@ fun TabletDrawingCanvas(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(MaterialTheme.colorScheme.background) // Background surrounding the paper (Matches Notsen Theme)
+            .background(MaterialTheme.colorScheme.background)
             .onSizeChanged { size ->
                 canvasWidth = size.width.toFloat()
                 canvasHeight = size.height.toFloat()
@@ -125,7 +129,6 @@ fun TabletDrawingCanvas(
                             prevFocusX = focusX
                             prevFocusY = focusY
                             prevSpan = span
-                            // If a stroke was started by one finger, cancel it
                             state.currentStroke = null
                         }
                         MotionEvent.ACTION_MOVE -> {
@@ -139,7 +142,6 @@ fun TabletDrawingCanvas(
                                 state.zoom = newZoom
                                 state.panOffset += Offset(dx, dy)
 
-                                // Report visible page in continuous mode
                                 if (state.isContinuousMode) {
                                     val centerDocY = (-state.panOffset.y + canvasHeight / 2f) / state.zoom
                                     val visiblePage = findPageIndex(centerDocY)
@@ -166,20 +168,17 @@ fun TabletDrawingCanvas(
                 }
 
                 val toolType = motionEvent.getToolType(0)
-                                val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
+                val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
                                toolType == MotionEvent.TOOL_TYPE_ERASER
                 val isEraserHardware = toolType == MotionEvent.TOOL_TYPE_ERASER
 
-                // If hand tool is active OR (stylus-only mode active and user touches with finger), pan/scroll
-                                // Stylus or finger detection
                 val shouldPan = state.isHandToolActive || (state.stylusOnlyMode && !isStylus)
 
-                // PALM REJECTION: If user is drawing with stylus, ignore finger touches (size > 0.45 or tool_type_finger while stylus was recently active)
+                // PALM REJECTION
                 if (state.stylusOnlyMode && !isStylus && !state.isHandToolActive && motionEvent.actionMasked == MotionEvent.ACTION_DOWN) {
-                    // Check if touch area is large like palm
                     val touchSize = motionEvent.getSize(0)
                     if (touchSize > 0.5f) {
-                        return@pointerInteropFilter true // Swallow palm touch
+                        return@pointerInteropFilter true
                     }
                 }
 
@@ -196,7 +195,6 @@ fun TabletDrawingCanvas(
                             prevFocusX = motionEvent.x
                             prevFocusY = motionEvent.y
 
-                            // Report visible page in continuous mode
                             if (state.isContinuousMode) {
                                 val centerDocY = (-state.panOffset.y + canvasHeight / 2f) / state.zoom
                                 val visiblePage = findPageIndex(centerDocY)
@@ -207,12 +205,11 @@ fun TabletDrawingCanvas(
                     return@pointerInteropFilter true
                 }
 
-                // Drawing or Erasing with single touch / stylus
+                // Drawing, Lasso, or Erasing
                 val screenX = motionEvent.x
                 val screenY = motionEvent.y
                 val pressure = motionEvent.pressure.coerceIn(0.2f, 1.5f)
 
-                // Convert screen coord to global document coord
                 val docX = (screenX - state.panOffset.x) / state.zoom
                 val docY = (screenY - state.panOffset.y) / state.zoom
 
@@ -228,24 +225,38 @@ fun TabletDrawingCanvas(
                     0f
                 }
 
-                // Local coordinates relative to target page
                 val localX = docX
                 val localY = docY - targetTopY
                 val localPoint = StrokePoint(localX, localY, pressure)
 
                 when (motionEvent.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
+                        if (state.activeTool == ToolType.LASSO) {
+                            val bounds = state.selectionBounds
+                            if (bounds != null && bounds.contains(Offset(localX, localY))) {
+                                state.isDraggingSelection = true
+                                lastLassoDragX = localX
+                                lastLassoDragY = localY
+                            } else {
+                                state.clearSelection()
+                                state.startStroke(targetPageIndex, localPoint)
+                            }
+                        } else if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
                             state.startEraserGesture(targetPageIndex, localPoint)
                         } else {
                             state.startStroke(targetPageIndex, localPoint)
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
+                        if (state.activeTool == ToolType.LASSO && state.isDraggingSelection) {
+                            val dx = localX - lastLassoDragX
+                            val dy = localY - lastLassoDragY
+                            state.moveSelectedStrokes(state.selectionPageIndex, dx, dy)
+                            lastLassoDragX = localX
+                            lastLassoDragY = localY
+                        } else if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
                             state.eraseAt(targetPageIndex, localPoint)
                         } else {
-                            // If drawing was in progress on a specific page, keep stroke attached to that page
                             val activePage = state.activeStrokePageIndex
                             val activeTop = if (state.isContinuousMode) {
                                 pageBoundsList.getOrNull(activePage)?.topY ?: 0f
@@ -256,7 +267,10 @@ fun TabletDrawingCanvas(
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
+                        if (state.activeTool == ToolType.LASSO && state.isDraggingSelection) {
+                            state.isDraggingSelection = false
+                            onStrokeFinished?.invoke(state.selectionPageIndex)
+                        } else if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
                             val modifiedPage = state.endEraserGesture()
                             if (modifiedPage != null) {
                                 onStrokeFinished?.invoke(modifiedPage)
@@ -276,7 +290,6 @@ fun TabletDrawingCanvas(
             translate(left = state.panOffset.x, top = state.panOffset.y) {
                 scale(scale = state.zoom, pivot = Offset.Zero) {
                     if (state.isContinuousMode) {
-                        // Render all pages vertically stacked
                         val viewMinY = (-state.panOffset.y) / state.zoom - 300f
                         val viewMaxY = (-state.panOffset.y + size.height) / state.zoom + 300f
 
@@ -285,10 +298,8 @@ fun TabletDrawingCanvas(
                             val pageTop = pb.topY
                             val pageH = pb.height
 
-                            // Culling: check if page is within viewport + buffer
                             val isVisible = (pageTop + pageH >= viewMinY) && (pageTop <= viewMaxY)
                             if (!isVisible) {
-                                // Draw simple placeholder for offscreen page
                                 drawRect(
                                     color = Color.White,
                                     topLeft = Offset(0f, pageTop),
@@ -303,7 +314,7 @@ fun TabletDrawingCanvas(
                                 continue
                             }
 
-                            // 1. Draw page background
+                            // 1. Draw Paper Shadow & Sheet
                             drawRect(
                                 color = Color.White,
                                 topLeft = Offset(0f, pageTop),
@@ -335,9 +346,9 @@ fun TabletDrawingCanvas(
                                 }
                             }
 
-                            // 3. Draw completed strokes for this page
+                            // 3. Draw completed strokes for this page (highlighters first behind normal text)
                             translate(left = 0f, top = pageTop) {
-                                                                val pageStrokes = state.getPageStrokes(pageIdx)
+                                val pageStrokes = state.getPageStrokes(pageIdx)
                                 val (highlighters, normalStrokes) = pageStrokes.partition { it.tool == ToolType.HIGHLIGHTER }
                                 for (stroke in highlighters) {
                                     drawStroke(this, stroke)
@@ -346,9 +357,29 @@ fun TabletDrawingCanvas(
                                     drawStroke(this, stroke)
                                 }
 
-                                // 4. Draw current in-progress stroke if it belongs to this page
+                                // 4. Draw current in-progress stroke
                                 if (state.activeStrokePageIndex == pageIdx && state.currentStroke != null) {
                                     drawStroke(this, state.currentStroke!!)
+                                }
+
+                                // 5. Draw Lasso Selection Outline if on this page
+                                if (state.selectionBounds != null && state.selectionPageIndex == pageIdx) {
+                                    val b = state.selectionBounds!!
+                                    drawRect(
+                                        color = Color(0xFFE63946),
+                                        topLeft = Offset(b.left, b.top),
+                                        size = Size(b.width, b.height),
+                                        style = Stroke(
+                                            width = 2.5f,
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                                        )
+                                    )
+                                    // 4 Corner dots
+                                    val dotRadius = 5f
+                                    drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.left, b.top))
+                                    drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.right, b.top))
+                                    drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.left, b.bottom))
+                                    drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.right, b.bottom))
                                 }
                             }
                         }
@@ -384,7 +415,7 @@ fun TabletDrawingCanvas(
                             )
                         }
 
-                                                val pageStrokes = state.getPageStrokes(currentIdx)
+                        val pageStrokes = state.getPageStrokes(currentIdx)
                         val (highlighters, normalStrokes) = pageStrokes.partition { it.tool == ToolType.HIGHLIGHTER }
                         for (stroke in highlighters) {
                             drawStroke(this, stroke)
@@ -396,6 +427,24 @@ fun TabletDrawingCanvas(
                         state.currentStroke?.let { strokeInProgress ->
                             drawStroke(this, strokeInProgress)
                         }
+
+                        if (state.selectionBounds != null && state.selectionPageIndex == currentIdx) {
+                            val b = state.selectionBounds!!
+                            drawRect(
+                                color = Color(0xFFE63946),
+                                topLeft = Offset(b.left, b.top),
+                                size = Size(b.width, b.height),
+                                style = Stroke(
+                                    width = 2.5f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                                )
+                            )
+                            val dotRadius = 5f
+                            drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.left, b.top))
+                            drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.right, b.top))
+                            drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.left, b.bottom))
+                            drawCircle(Color(0xFFE63946), radius = dotRadius, center = Offset(b.right, b.bottom))
+                        }
                     }
                 }
             }
@@ -405,6 +454,23 @@ fun TabletDrawingCanvas(
 
 private fun drawStroke(drawScope: DrawScope, stroke: DrawingStroke) {
     if (stroke.points.isEmpty()) return
+
+    if (stroke.tool == ToolType.LASSO) {
+        val lassoPath = Path()
+        lassoPath.moveTo(stroke.points[0].x, stroke.points[0].y)
+        for (i in 1 until stroke.points.size) {
+            lassoPath.lineTo(stroke.points[i].x, stroke.points[i].y)
+        }
+        drawScope.drawPath(
+            path = lassoPath,
+            color = Color(0xFFE63946),
+            style = Stroke(
+                width = 2f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+            )
+        )
+        return
+    }
 
     val baseColor = Color(stroke.colorHex.toInt())
     val color = baseColor.copy(alpha = stroke.alpha)
@@ -507,7 +573,6 @@ private fun drawStroke(drawScope: DrawScope, stroke: DrawingStroke) {
             drawScope.drawPath(path, color = color, style = strokeStyle, blendMode = blendMode)
         }
         else -> {
-            // Freehand stroke (PEN, FOUNTAIN, BRUSH, HIGHLIGHTER)
             val path = Path()
             path.moveTo(stroke.points[0].x, stroke.points[0].y)
 

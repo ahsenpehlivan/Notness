@@ -184,6 +184,15 @@ class NotesRepository(
         return newCount
     }
 
+    suspend fun updatePageCount(docId: String, newCount: Int) {
+        _documents.value = _documents.value.map {
+            if (it.id == docId) {
+                it.copy(pageCount = newCount.coerceAtLeast(1), updatedAt = System.currentTimeMillis())
+            } else it
+        }
+        persistData()
+    }
+
     suspend fun deleteDocument(docId: String) {
         val target = _documents.value.find { it.id == docId }
         _documents.value = _documents.value.filter { it.id != docId }
