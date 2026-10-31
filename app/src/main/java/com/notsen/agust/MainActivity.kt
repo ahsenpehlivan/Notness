@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NotsenApplication.instance.supabaseSyncManager.handleAuthDeeplink(intent)
         enableEdgeToEdge()
         setContent {
             val app = NotsenApplication.instance
@@ -45,6 +46,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        NotsenApplication.instance.supabaseSyncManager.handleAuthDeeplink(intent)
     }
 }
 

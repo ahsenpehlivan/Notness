@@ -1,6 +1,7 @@
 package com.notsen.agust.data.repository
 
 import android.content.Context
+import android.content.Intent
 import com.notsen.agust.BuildConfig
 import com.notsen.agust.data.model.Document
 import com.notsen.agust.data.model.DocumentType
@@ -11,7 +12,10 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.handleDeeplinks
+import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -105,7 +109,10 @@ class SupabaseSyncManager(private val context: Context) {
                     supabaseKey = BuildConfig.SUPABASE_ANON_KEY
                 ) {
                     install(Postgrest)
-                    install(Auth)
+                    install(Auth) {
+                        scheme = "notsen"
+                        host = "login"
+                    }
                 }
 
                 scope.launch {
@@ -136,6 +143,50 @@ class SupabaseSyncManager(private val context: Context) {
         }
     }
 
+    fun handleAuthDeeplink(intent: Intent?) {
+        val c = client ?: return
+        val data = intent?.data ?: return
+        if (data.scheme == "notsen" && data.host == "login") {
+            try {
+                c.handleDeeplinks(
+                    intent = intent,
+                    onSessionSuccess = { session ->
+                        _currentUser.value = session.user
+                        setGuestMode(false)
+                    },
+                    onError = { error ->
+                        error.printStackTrace()
+                    }
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    suspend fun signInWithGoogle(): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.signInWith(Google)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Google ile giriş başlatılamadı."))
+        }
+    }
+
+    suspend fun sendMagicLink(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            val cleanEmail = email.trim()
+            c.auth.signInWith(OTP) {
+                this.email = cleanEmail
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Giriş bağlantısı gönderilemedi."))
+        }
+    }
+
     val isUserLoggedIn: Boolean
         get() = _currentUser.value != null
 
@@ -145,9 +196,9 @@ class SupabaseSyncManager(private val context: Context) {
             raw.contains("email not confirmed") ->
                 "E-posta adresi henüz doğrulanmamış. Lütfen gelen kutunuzdaki (veya spam klasöründeki) onay linkine tıklayın."
             raw.contains("invalid login credentials") || raw.contains("invalid_credentials") ->
-                "E-posta veya şifre hatalı. Eğer yeni kayıt olduysanız gelen kutunuza gönderilen onay linkine tıklamanız gerekebilir."
+                "E-posta veya şifre uyuşmuyor. Eğer web sitemizde Google ile kayıt olduysanız lütfen 'Google ile Devam Et' butonunu kullanın veya 'Şifremi Sıfırla' bağlantısıyla şifre belirleyin."
             raw.contains("user already registered") || raw.contains("already registered") ->
-                "Bu e-posta adresiyle zaten kayıtlı bir hesap var. Lütfen 'Giriş Yap' sekmesinden oturum açın."
+                "Bu e-posta adresiyle zaten kayıtlı bir Notsen hesabı var! Lütfen 'Giriş Yap' sekmesinden şifrenizle veya 'Google ile Devam Et' seçeneğiyle oturum açın."
             raw.contains("password should be at least") || raw.contains("password is too short") ->
                 "Şifreniz çok kısa. Lütfen en az 6 karakterli bir şifre girin."
             raw.contains("invalid email") || raw.contains("email address is invalid") || raw.contains("unable to validate email") ->
@@ -155,7 +206,7 @@ class SupabaseSyncManager(private val context: Context) {
             raw.contains("network") || raw.contains("unable to resolve host") || raw.contains("timeout") || raw.contains("connect") ->
                 "İnternet bağlantısı kurulamadı. Lütfen tabletinizin internet bağlantısını kontrol edin."
             isSignUp ->
-                "Kayıt işlemi tamamlanamadı. Lütfen e-posta ve şifrenizi kontrol edin."
+                "Kayıt işlemi tamamlanamadı. Eğer daha önce web'de hesap açtıysanız 'Giriş Yap' sekmesini kullanabilirsiniz."
             else ->
                 "Giriş yapılamadı. Lütfen bilgilerinizi kontrol edip tekrar deneyin."
         }

@@ -1,11 +1,13 @@
 package com.notsen.agust.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,15 +20,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -49,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notsen.agust.NotsenApplication
 import com.notsen.agust.data.repository.SignUpResult
+import com.notsen.agust.ui.auth.GoogleLogo
 import kotlinx.coroutines.launch
 
 @Composable
@@ -102,6 +108,64 @@ fun AuthDialog(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
             ) {
+                // Google OAuth Button
+                Button(
+                    onClick = {
+                        isLoading = true
+                        errorMessage = null
+                        scope.launch {
+                            val res = syncManager.signInWithGoogle()
+                            isLoading = false
+                            res.onFailure { ex ->
+                                errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    GoogleLogo(modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Google ile Devam Et",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Divider
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                    )
+                    Text(
+                        text = "veya e-posta ile",
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 // Tab Selector (Giriş Yap vs Kayıt Ol)
                 Row(
                     modifier = Modifier
@@ -366,6 +430,93 @@ fun AuthDialog(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
+
+                        // Quick helper buttons for credentials/Google mismatch
+                        val isCredsError = errorMessage?.contains("Google", ignoreCase = true) == true ||
+                                errorMessage?.contains("şifre uyuşmuyor", ignoreCase = true) == true ||
+                                errorMessage?.contains("invalid", ignoreCase = true) == true
+
+                        if (!isSignUpTab && isCredsError) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        isLoading = true
+                                        errorMessage = null
+                                        scope.launch {
+                                            val res = syncManager.signInWithGoogle()
+                                            isLoading = false
+                                            res.onFailure { ex ->
+                                                errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier.weight(1f).height(32.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    GoogleLogo(modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Google ile Gir", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (email.isNotBlank()) {
+                                            scope.launch {
+                                                val res = syncManager.resetPasswordForEmail(email)
+                                                res.fold(
+                                                    onSuccess = {
+                                                        successMessage = "Şifre belirleme bağlantısı $email adresine gönderildi! E-postanızı kontrol edin."
+                                                        errorMessage = null
+                                                    },
+                                                    onFailure = { ex ->
+                                                        errorMessage = ex.localizedMessage ?: "Sıfırlama linki gönderilemedi."
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            showForgotPasswordDialog = true
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier.weight(1f).height(32.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Default.LockReset, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color.White)
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Şifre Belirle", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                        }
+
+                        // If error is user already registered
+                        val isAlreadyRegistered = errorMessage?.contains("zaten kayıtlı", ignoreCase = true) == true ||
+                                errorMessage?.contains("already registered", ignoreCase = true) == true
+
+                        if (isSignUpTab && isAlreadyRegistered) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    isSignUpTab = false
+                                    errorMessage = null
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Giriş Yap Sekmesine Geç", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
 
                         if (!isSignUpTab && (errorMessage?.contains("Kayıt Ol") == true || errorMessage?.contains("hesap") == true)) {
                             Spacer(modifier = Modifier.height(8.dp))
