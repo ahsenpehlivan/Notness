@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,14 +24,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -48,7 +48,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,13 +70,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notsen.agust.NotsenApplication
 import com.notsen.agust.data.repository.SyncState
 import kotlinx.coroutines.launch
-
-private val AvatarEmojis = listOf("🎓", "📚", "✏️", "📐", "🔬", "💡", "💻", "🎨")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,31 +92,18 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     val currentUser by syncManager.currentUser.collectAsState()
-    val isGuestMode by syncManager.isGuestMode.collectAsState()
     val syncState by syncManager.syncState.collectAsState()
     val folders by repo.folders.collectAsState()
     val documents by repo.documents.collectAsState()
 
-    val userIdKey = currentUser?.id ?: "guest_user"
-    val profilePrefs = remember(userIdKey) {
-        context.getSharedPreferences("notsen_profile_$userIdKey", Context.MODE_PRIVATE)
-    }
-
-    var displayName by remember(userIdKey) {
-        mutableStateOf(profilePrefs.getString("display_name", "") ?: "")
-    }
-    var department by remember(userIdKey) {
-        mutableStateOf(profilePrefs.getString("department", "") ?: "")
-    }
-    var selectedEmoji by remember(userIdKey) {
-        mutableStateOf(profilePrefs.getString("avatar_emoji", "🎓") ?: "🎓")
-    }
-
-    var showEditProfileDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
     val totalPages = documents.sumOf { it.pageCount }
+    val userEmail = currentUser?.email
+    val userName = userEmail?.substringBefore("@") ?: "Misafir Kullanıcı"
+    val userInitial = if (!userEmail.isNullOrBlank()) userEmail.first().uppercase() else "N"
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -126,7 +111,7 @@ fun ProfileScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Profil & Hesap Bilgileri",
+                        text = "Hesap & Profil",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -143,8 +128,12 @@ fun ProfileScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            scope.launch {
-                                syncManager.syncAll(folders, documents, storageManager, repo)
+                            if (currentUser != null) {
+                                scope.launch {
+                                    syncManager.syncAll(folders, documents, storageManager, repo)
+                                }
+                            } else {
+                                onOpenAuth()
                             }
                         }
                     ) {
@@ -169,117 +158,106 @@ fun ProfileScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 680.dp)
+                    .widthIn(max = 600.dp)
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // 1. User Header & Identity Card
+                // 1. User Identity Header Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                        .padding(20.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .padding(18.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            // Large Avatar Box with Emoji
+                            // Sleek Monogram Initials Avatar
                             Box(
                                 modifier = Modifier
-                                    .size(72.dp)
+                                    .size(56.dp)
                                     .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(
                                             listOf(
                                                 MaterialTheme.colorScheme.primary,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
                                             )
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = selectedEmoji,
-                                    fontSize = 34.sp
+                                    text = userInitial,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(16.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (displayName.isNotBlank()) displayName else (currentUser?.email?.substringBefore("@") ?: "Misafir Öğrenci"),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = userName,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (department.isNotBlank()) department else "Bölüm / Sınıf belirtilmedi",
+                                    text = userEmail ?: "Çevrimdışı Misafir Modu",
                                     fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = currentUser?.email ?: "Misafir Modu (Yerel Depolama)",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { showEditProfileDialog = true },
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Düzenle",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                         Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        // Security & Isolation Badge
+                        // Status Badge
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF10B981).copy(alpha = 0.12f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (currentUser != null) Color(0xFF10B981).copy(alpha = 0.12f)
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Shield,
+                                imageVector = if (currentUser != null) Icons.Default.CheckCircle else Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = Color(0xFF10B981),
-                                modifier = Modifier.size(18.dp)
+                                tint = if (currentUser != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (currentUser != null) "Supabase Bulut Hesabı Aktif (Verileriniz İzole)" else "Çevrimdışı Misafir Modu",
+                                text = if (currentUser != null) "✓ Notsen Bulut Hesabı Aktif (Kişisel Şifreli Alan)" else "Misafir Modu (Notlar yerel olarak korunuyor)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF10B981)
+                                color = if (currentUser != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
 
-                // 2. Student Overview / Statistics Grid
+                // 2. Metrics Overview (3 Cards in Row)
                 Text(
-                    text = "DERS & ÇALIŞMA ÖZETİ",
+                    text = "DERS & NOT İSTATİSTİKLERİ",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -289,29 +267,29 @@ fun ProfileScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetricCard(
                         icon = Icons.Default.Folder,
-                        label = "Ders Klasörü",
+                        label = "Klasör",
                         value = "${folders.size}",
                         modifier = Modifier.weight(1f)
                     )
                     MetricCard(
-                        icon = Icons.Default.MenuBook,
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
                         label = "Belge & PDF",
                         value = "${documents.size}",
                         modifier = Modifier.weight(1f)
                     )
                     MetricCard(
                         icon = Icons.Default.Edit,
-                        label = "Toplam Sayfa",
+                        label = "Sayfa",
                         value = "$totalPages",
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                // 3. Cloud Sync Status Card
+                // 3. Cloud Synchronization Card
                 Text(
                     text = "BULUT SENKRONİZASYONU",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -336,7 +314,7 @@ fun ProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                 contentAlignment = Alignment.Center
@@ -345,25 +323,27 @@ fun ProfileScreen(
                                     imageVector = Icons.Default.CloudDone,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = when (syncState) {
                                         is SyncState.Syncing -> "Senkronize Ediliyor..."
                                         is SyncState.Success -> "Tüm notlarınız güncel"
                                         is SyncState.Error -> (syncState as SyncState.Error).error
-                                        SyncState.Idle -> "Bulut senkronizasyonu hazır"
+                                        SyncState.Idle -> if (currentUser != null) "Bulut senkronizasyonu hazır" else "Giriş yaparak bulutu etkinleştirin"
                                     },
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Tabletteki el yazıları ve klasörler anında Supabase'e işlenir",
-                                    fontSize = 12.sp,
+                                    text = "El yazıları, klasörler ve sayfalar Supabase ile eşitlenir",
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -387,7 +367,7 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .height(42.dp)
                         ) {
                             if (syncState is SyncState.Syncing) {
                                 CircularProgressIndicator(
@@ -397,11 +377,15 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             } else {
-                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
                             Text(
-                                text = if (syncState is SyncState.Syncing) "Eşitleniyor..." else "Bulut Verilerini Şimdi Eşitle",
+                                text = if (syncState is SyncState.Syncing) "Eşitleniyor..." else if (currentUser != null) "Tüm Verileri Bulutla Eşitle" else "Giriş Yap ve Buluta Bağlan",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -409,7 +393,7 @@ fun ProfileScreen(
                     }
                 }
 
-                // 4. Security & Account Actions
+                // 4. Account Details & Actions
                 Text(
                     text = "HESAP & GÜVENLİK AYARLARI",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -429,65 +413,103 @@ fun ProfileScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (currentUser != null) {
-                            // Change Password Button
+                            // Logged-in view: Password Change, Switch Account, Sign Out
                             OutlinedButton(
                                 onClick = { showChangePasswordDialog = true },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
                             ) {
                                 Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Şifremi Değiştir", fontSize = 13.sp)
+                                Text("Şifremi Değiştir", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             }
 
-                            // Sign Out Button
+                            OutlinedButton(
+                                onClick = onOpenAuth,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                            ) {
+                                Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Farklı Bir Hesapla Giriş Yap", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+
                             Button(
                                 onClick = { showSignOutConfirmDialog = true },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
+                                    containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                                     contentColor = MaterialTheme.colorScheme.error
                                 ),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Oturumu Kapat", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         } else {
+                            // Guest mode view: Prompt to login with existing account or register
+                            Text(
+                                text = "Mevcut Notsen hesabınızla (web veya mobildeki) giriş yaparak notlarınızı bulutta saklayabilir veya yeni hesap açabilirsiniz.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 17.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+
                             Button(
                                 onClick = onOpenAuth,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary
                                 ),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
                             ) {
                                 Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Giriş Yap / Yeni Hesap Oluştur", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Notsen Hesabına Giriş Yap", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+
+                            TextButton(
+                                onClick = { showForgotPasswordDialog = true },
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            ) {
+                                Text(
+                                    text = "Eski hesabınızın şifresini mi unuttunuz? Şifreyi Sıfırla",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 
-    // Edit Profile Modal Dialog
-    if (showEditProfileDialog) {
-        var tempName by remember { mutableStateOf(displayName) }
-        var tempDept by remember { mutableStateOf(department) }
-        var tempEmoji by remember { mutableStateOf(selectedEmoji) }
+    // Forgot Password Recovery Dialog
+    if (showForgotPasswordDialog) {
+        var resetEmail by remember { mutableStateOf(userEmail ?: "") }
+        var resetLoading by remember { mutableStateOf(false) }
+        var resetMessage by remember { mutableStateOf<String?>(null) }
+        var resetError by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
-            onDismissRequest = { showEditProfileDialog = false },
+            onDismissRequest = { if (!resetLoading) showForgotPasswordDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
-                    text = "Profil Bilgilerini Düzenle",
+                    text = "Şifre Sıfırlama Bağlantısı",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -495,94 +517,85 @@ fun ProfileScreen(
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Avatarını Seç:",
+                        text = "Eski Notsen hesabınıza ait e-posta adresinizi girin. Size güvenli bir şifre yenileme bağlantısı göndereceğiz.",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(AvatarEmojis) { emoji ->
-                            val isSelected = tempEmoji == emoji
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                    .clickable { tempEmoji = emoji },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(text = emoji, fontSize = 20.sp)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    OutlinedTextField(
-                        value = tempName,
-                        onValueChange = { tempName = it },
-                        label = { Text("Ad Soyad") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
                     Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedTextField(
-                        value = tempDept,
-                        onValueChange = { tempDept = it },
-                        label = { Text("Bölüm / Okul / Sınıf") },
+                        value = resetEmail,
+                        onValueChange = {
+                            resetEmail = it
+                            resetError = null
+                        },
+                        label = { Text("E-posta Adresi") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (resetError != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = resetError ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+
+                    if (resetMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = resetMessage ?: "", color = Color(0xFF10B981), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        profilePrefs.edit()
-                            .putString("display_name", tempName.trim())
-                            .putString("department", tempDept.trim())
-                            .putString("avatar_emoji", tempEmoji)
-                            .apply()
-                        displayName = tempName.trim()
-                        department = tempDept.trim()
-                        selectedEmoji = tempEmoji
-                        showEditProfileDialog = false
+                        if (resetEmail.isBlank() || !resetEmail.contains("@")) {
+                            resetError = "Lütfen geçerli bir e-posta adresi girin."
+                            return@Button
+                        }
+                        resetLoading = true
+                        resetError = null
+                        resetMessage = null
+                        scope.launch {
+                            val res = syncManager.resetPasswordForEmail(resetEmail)
+                            resetLoading = false
+                            res.fold(
+                                onSuccess = {
+                                    resetMessage = "Şifre sıfırlama bağlantısı gönderildi! Lütfen e-postanızı kontrol edin."
+                                },
+                                onFailure = { ex ->
+                                    resetError = ex.localizedMessage ?: "Bağlantı gönderilemedi."
+                                }
+                            )
+                        }
                     },
+                    enabled = !resetLoading,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Kaydet", color = Color.White, fontWeight = FontWeight.Bold)
+                    if (resetLoading) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Bağlantı Gönder", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showEditProfileDialog = false }) {
-                    Text("Vazgeç", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(
+                    onClick = { showForgotPasswordDialog = false },
+                    enabled = !resetLoading
+                ) {
+                    Text("Kapat", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
     }
 
-    // Change Password Modal Dialog
+    // Change Password Dialog
     if (showChangePasswordDialog) {
         var newPass by remember { mutableStateOf("") }
         var newPassConfirm by remember { mutableStateOf("") }
@@ -606,7 +619,7 @@ fun ProfileScreen(
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Yeni hesabınız için en az 6 karakterli güçlü bir şifre belirleyin.",
+                        text = "Hesabınız için en az 6 karakterli yeni bir şifre belirleyin.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -725,7 +738,7 @@ fun ProfileScreen(
             },
             text = {
                 Text(
-                    text = "Hesabınızdan çıkış yapılacak ve yeni bir hesapla giriş yapana kadar verileriniz güvenle bulutta saklanacaktır.",
+                    text = "Hesabınızdan çıkış yapılacak ve tekrar giriş yapana kadar notlarınız tabletinizde yerel olarak korunacaktır.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -762,16 +775,16 @@ private fun MetricCard(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-            .padding(14.dp),
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+            .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
@@ -780,10 +793,10 @@ private fun MetricCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = value,
                 fontWeight = FontWeight.ExtraBold,
@@ -793,7 +806,10 @@ private fun MetricCard(
             Text(
                 text = label,
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

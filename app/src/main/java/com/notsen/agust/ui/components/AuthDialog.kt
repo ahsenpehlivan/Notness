@@ -71,6 +71,7 @@ fun AuthDialog(
     var successMessage by remember { mutableStateOf<String?>(null) }
     var pendingEmailConfirmation by remember { mutableStateOf<String?>(null) }
     var isResendingEmail by remember { mutableStateOf(false) }
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = {
@@ -246,6 +247,16 @@ fun AuthDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (email.isNotBlank() && !email.contains("@")) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "💡 Hesabınıza bağlı tam e-posta adresinizi girin (örn. frkgunes@gmail.com)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Password Input
@@ -286,6 +297,26 @@ fun AuthDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                // Forgot Password link for existing users
+                if (!isSignUpTab) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = { showForgotPasswordDialog = true },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Şifremi Unuttum?",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
 
                 if (isSignUpTab) {
                     Spacer(modifier = Modifier.height(12.dp))
@@ -502,4 +533,102 @@ fun AuthDialog(
             }
         }
     )
+
+    // Forgot Password Recovery Dialog
+    if (showForgotPasswordDialog) {
+        var resetEmail by remember { mutableStateOf(email) }
+        var resetLoading by remember { mutableStateOf(false) }
+        var resetMessage by remember { mutableStateOf<String?>(null) }
+        var resetError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!resetLoading) showForgotPasswordDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Şifre Sıfırlama Bağlantısı",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Mevcut Notsen hesabınıza ait e-posta adresinizi girin. Size güvenli bir şifre yenileme bağlantısı göndereceğiz.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = resetEmail,
+                        onValueChange = {
+                            resetEmail = it
+                            resetError = null
+                        },
+                        label = { Text("E-posta Adresi") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (resetError != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = resetError ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+
+                    if (resetMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = resetMessage ?: "", color = Color(0xFF10B981), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (resetEmail.isBlank() || !resetEmail.contains("@")) {
+                            resetError = "Lütfen geçerli bir e-posta adresi girin."
+                            return@Button
+                        }
+                        resetLoading = true
+                        resetError = null
+                        resetMessage = null
+                        scope.launch {
+                            val res = syncManager.resetPasswordForEmail(resetEmail)
+                            resetLoading = false
+                            res.fold(
+                                onSuccess = {
+                                    resetMessage = "Şifre sıfırlama bağlantısı gönderildi! Lütfen gelen kutunuzu kontrol edin."
+                                },
+                                onFailure = { ex ->
+                                    resetError = ex.localizedMessage ?: "Bağlantı gönderilemedi."
+                                }
+                            )
+                        }
+                    },
+                    enabled = !resetLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    if (resetLoading) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Bağlantı Gönder", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showForgotPasswordDialog = false },
+                    enabled = !resetLoading
+                ) {
+                    Text("Kapat", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
 }

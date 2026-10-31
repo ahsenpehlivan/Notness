@@ -212,6 +212,22 @@ class SupabaseSyncManager(private val context: Context) {
         }
     }
 
+    suspend fun resetPasswordForEmail(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        try {
+            c.auth.resetPasswordForEmail(email.trim())
+            Result.success(Unit)
+        } catch (e: Exception) {
+            val msg = e.localizedMessage ?: ""
+            val cleanMsg = when {
+                msg.contains("rate limit", ignoreCase = true) ->
+                    "Çok fazla istek gönderildi. Lütfen bir süre sonra tekrar deneyin."
+                else -> "Şifre sıfırlama bağlantısı gönderilemedi. Lütfen e-posta adresinizi kontrol edin."
+            }
+            Result.failure(Exception(cleanMsg))
+        }
+    }
+
     suspend fun signIn(email: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
         val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
         try {

@@ -53,23 +53,23 @@ DROP POLICY IF EXISTS "Allow public all on notsen_tablet_folders" ON notsen_tabl
 DROP POLICY IF EXISTS "Allow public all on notsen_tablet_docs" ON notsen_tablet_docs;
 DROP POLICY IF EXISTS "Allow public all on notsen_tablet_annotations" ON notsen_tablet_annotations;
 
--- Klasörler için kullanıcı izolasyonu
+-- Klasörler için kullanıcı izolasyonu (ve eski sahipsiz notlara geriye dönük uyumluluk)
 DROP POLICY IF EXISTS "Users can only access own folders" ON notsen_tablet_folders;
 CREATE POLICY "Users can only access own folders" ON notsen_tablet_folders
     FOR ALL
-    USING (auth.uid() = user_id)
-    WITH CHECK (auth.uid() = user_id);
+    USING (auth.uid() = user_id OR user_id IS NULL)
+    WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
 
--- Belgeler için kullanıcı izolasyonu
+-- Belgeler için kullanıcı izolasyonu (ve eski sahipsiz notlara geriye dönük uyumluluk)
 DROP POLICY IF EXISTS "Users can only access own docs" ON notsen_tablet_docs;
 CREATE POLICY "Users can only access own docs" ON notsen_tablet_docs
     FOR ALL
-    USING (auth.uid() = user_id)
-    WITH CHECK (auth.uid() = user_id);
+    USING (auth.uid() = user_id OR user_id IS NULL)
+    WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
 
--- Çizimler için kullanıcı izolasyonu
+-- Çizimler için kullanıcı izolasyonu (ve eski sahipsiz notlara geriye dönük uyumluluk)
 DROP POLICY IF EXISTS "Users can only access own annotations" ON notsen_tablet_annotations;
 CREATE POLICY "Users can only access own annotations" ON notsen_tablet_annotations
     FOR ALL
-    USING (auth.uid() = user_id)
-    WITH CHECK (auth.uid() = user_id);
+    USING (auth.uid() = user_id OR user_id IS NULL)
+    WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
