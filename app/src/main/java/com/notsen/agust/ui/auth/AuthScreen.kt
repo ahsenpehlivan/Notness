@@ -1,7 +1,7 @@
 package com.notsen.agust.ui.auth
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,13 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -71,66 +68,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notsen.agust.NotsenApplication
+import com.notsen.agust.R
 import kotlinx.coroutines.launch
 
 @Composable
 fun GoogleLogo(modifier: Modifier = Modifier.size(20.dp)) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = w * 0.18f
-        val arcSize = Size(w - stroke, h - stroke)
-        val topLeft = Offset(stroke / 2f, stroke / 2f)
-
-        // Red (Top)
-        drawArc(
-            color = Color(0xFFEA4335),
-            startAngle = 180f,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        // Yellow (Left)
-        drawArc(
-            color = Color(0xFFFBBC05),
-            startAngle = 120f,
-            sweepAngle = 65f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        // Green (Bottom)
-        drawArc(
-            color = Color(0xFF34A853),
-            startAngle = 35f,
-            sweepAngle = 90f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        // Blue (Right arc)
-        drawArc(
-            color = Color(0xFF4285F4),
-            startAngle = 330f,
-            sweepAngle = 70f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        // Blue horizontal crossbar
-        drawLine(
-            color = Color(0xFF4285F4),
-            start = Offset(w * 0.45f, h * 0.5f),
-            end = Offset(w * 0.95f, h * 0.5f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
-    }
+    Image(
+        painter = painterResource(id = R.drawable.ic_google),
+        contentDescription = "Google Logo",
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -230,7 +177,7 @@ fun AuthScreen(
                             isLoading = true
                             errorMessage = null
                             scope.launch {
-                                val res = syncManager.signInWithGoogleNative(context)
+                                val res = syncManager.signInWithGoogle(context)
                                 isLoading = false
                                 res.fold(
                                     onSuccess = {
@@ -625,7 +572,7 @@ fun AuthScreen(
                                             isLoading = true
                                             errorMessage = null
                                             scope.launch {
-                                                val res = syncManager.signInWithGoogleNative(context)
+                                                val res = syncManager.signInWithGoogle(context)
                                                 isLoading = false
                                                 res.fold(
                                                     onSuccess = {

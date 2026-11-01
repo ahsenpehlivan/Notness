@@ -116,7 +116,7 @@ fun AuthDialog(
                         isLoading = true
                         errorMessage = null
                         scope.launch {
-                            val res = syncManager.signInWithGoogleNative(context)
+                            val res = syncManager.signInWithGoogle(context)
                             isLoading = false
                             res.fold(
                                 onSuccess = {
@@ -458,7 +458,7 @@ fun AuthDialog(
                                         isLoading = true
                                         errorMessage = null
                                         scope.launch {
-                                            val res = syncManager.signInWithGoogleNative(context)
+                                            val res = syncManager.signInWithGoogle(context)
                                             isLoading = false
                                             res.fold(
                                                 onSuccess = {

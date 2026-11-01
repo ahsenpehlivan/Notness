@@ -118,7 +118,7 @@ class SupabaseSyncManager(private val context: Context) {
                     install(Postgrest)
                     install(Auth) {
                         scheme = "notsen"
-                        host = "login"
+                        host = "auth"
                     }
                 }
 
@@ -153,7 +153,7 @@ class SupabaseSyncManager(private val context: Context) {
     fun handleAuthDeeplink(intent: Intent?) {
         val c = client ?: return
         val data = intent?.data ?: return
-        if (data.scheme == "notsen" && data.host == "login") {
+        if (data.scheme == "notsen" && (data.host == "auth" || data.host == "login")) {
             try {
                 c.handleDeeplinks(
                     intent = intent,
@@ -171,71 +171,71 @@ class SupabaseSyncManager(private val context: Context) {
         }
     }
 
-    suspend fun signInWithGoogleNative(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
-        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
-        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
-
-        if (clientId.isEmpty()) {
-            return@withContext Result.failure(
-                Exception(
-                    "Google Web Client ID yapılandırılmamış. Lütfen local.properties dosyasına GOOGLE_WEB_CLIENT_ID ekleyin."
-                )
-            )
+    private fun Context.findActivity(): android.app.Activity? {
+        var cur: Context? = this
+        while (cur is android.content.ContextWrapper) {
+            if (cur is android.app.Activity) return cur
+            cur = cur.baseContext
         }
-
-        try {
-            val credentialManager = CredentialManager.create(context)
-            val googleIdOption = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(clientId)
-                .setAutoSelectEnabled(false)
-                .build()
-
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
-                .build()
-
-            val result = credentialManager.getCredential(context, request)
-            val credential = result.credential
-
-            if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                val idToken = googleIdTokenCredential.idToken
-
-                c.auth.signInWith(IDToken) {
-                    this.provider = Google
-                    this.idToken = idToken
-                }
-
-                val user = c.auth.currentUserOrNull()
-                _currentUser.value = user
-                setGuestMode(false)
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Google kimlik doğrulaması tamamlanamadı."))
-            }
-        } catch (e: GetCredentialCancellationException) {
-            Result.failure(Exception("Giriş işlemi iptal edildi."))
-        } catch (e: Exception) {
-            val raw = e.message ?: e.localizedMessage ?: ""
-            val clean = when {
-                raw.contains("16:") || raw.contains("Canceled", ignoreCase = true) || raw.contains("cancelled", ignoreCase = true) ->
-                    "Giriş işlemi kullanıcı tarafından iptal edildi."
-                raw.contains("10:") || raw.contains("Developer error", ignoreCase = true) ->
-                    "Google Client ID / SHA-1 yapılandırma hatası. Lütfen Google Cloud Console'da SHA-1 parmak izinizi kontrol edin."
-                else -> "Google ile giriş yapılamadı: ${e.localizedMessage ?: "Bilinmeyen hata"}"
-            }
-            Result.failure(Exception(clean))
-        }
+        return null
     }
 
-    suspend fun signInWithGoogle(): Result<Unit> = withContext(Dispatchers.IO) {
-        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
-        try {
-            c.auth.signInWith(Google)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "Google ile giriş başlatılamadı."))
+    suspend fun signInWithGoogle(context: Context? = null): Result<Unit> {
+        val c = client ?: return Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+
+        // 1. Try Native Credential Manager first if context and clientId are present
+        if (context != null && clientId.isNotEmpty()) {
+            try {
+                val activity = context.findActivity() ?: context
+                val credentialManager = CredentialManager.create(activity)
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+
+                val result = credentialManager.getCredential(activity, request)
+                val credential = result.credential
+
+                if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                    val idToken = googleIdTokenCredential.idToken
+
+                    return withContext(Dispatchers.IO) {
+                        c.auth.signInWith(IDToken) {
+                            this.provider = Google
+                            this.idToken = idToken
+                        }
+                        val user = c.auth.currentUserOrNull()
+                        _currentUser.value = user
+                        setGuestMode(false)
+                        Result.success(Unit)
+                    }
+                }
+            } catch (e: GetCredentialCancellationException) {
+                return Result.failure(Exception("Giriş işlemi iptal edildi."))
+            } catch (e: Exception) {
+                val raw = e.message ?: e.localizedMessage ?: ""
+                if (raw.contains("16:") || raw.contains("cancel", ignoreCase = true)) {
+                    return Result.failure(Exception("Giriş işlemi iptal edildi."))
+                }
+                // Native didn't succeed (e.g. SHA-1 not linked in Google Cloud) -> fall through to browser OAuth!
+            }
+        }
+
+        // 2. Reliable fallback: Browser OAuth with notsen://auth deep link
+        return withContext(Dispatchers.IO) {
+            try {
+                c.auth.signInWith(Google)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(Exception(e.localizedMessage ?: "Google ile giriş başlatılamadı."))
+            }
         }
     }
 
