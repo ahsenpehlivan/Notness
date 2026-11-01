@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,6 +66,7 @@ fun AuthDialog(
     val app = NotsenApplication.instance
     val syncManager = app.supabaseSyncManager
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var isSignUpTab by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -114,11 +116,17 @@ fun AuthDialog(
                         isLoading = true
                         errorMessage = null
                         scope.launch {
-                            val res = syncManager.signInWithGoogle()
+                            val res = syncManager.signInWithGoogleNative(context)
                             isLoading = false
-                            res.onFailure { ex ->
-                                errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
-                            }
+                            res.fold(
+                                onSuccess = {
+                                    onAuthSuccess()
+                                    onDismiss()
+                                },
+                                onFailure = { ex ->
+                                    errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
+                                }
+                            )
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -447,11 +455,17 @@ fun AuthDialog(
                                         isLoading = true
                                         errorMessage = null
                                         scope.launch {
-                                            val res = syncManager.signInWithGoogle()
+                                            val res = syncManager.signInWithGoogleNative(context)
                                             isLoading = false
-                                            res.onFailure { ex ->
-                                                errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
-                                            }
+                                            res.fold(
+                                                onSuccess = {
+                                                    onAuthSuccess()
+                                                    onDismiss()
+                                                },
+                                                onFailure = { ex ->
+                                                    errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
+                                                }
+                                            )
                                         }
                                     },
                                     shape = RoundedCornerShape(6.dp),

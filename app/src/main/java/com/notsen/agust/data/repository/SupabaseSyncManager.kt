@@ -2,6 +2,12 @@ package com.notsen.agust.data.repository
 
 import android.content.Context
 import android.content.Intent
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.notsen.agust.BuildConfig
 import com.notsen.agust.data.model.Document
 import com.notsen.agust.data.model.DocumentType
@@ -15,6 +21,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.handleDeeplinks
 import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
@@ -161,6 +168,64 @@ class SupabaseSyncManager(private val context: Context) {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    suspend fun signInWithGoogleNative(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Supabase bağlantısı kurulamadı."))
+        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+
+        if (clientId.isEmpty()) {
+            return@withContext Result.failure(
+                Exception(
+                    "Google Web Client ID yapılandırılmamış. Lütfen local.properties dosyasına GOOGLE_WEB_CLIENT_ID ekleyin."
+                )
+            )
+        }
+
+        try {
+            val credentialManager = CredentialManager.create(context)
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(false)
+                .build()
+
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
+
+            val result = credentialManager.getCredential(context, request)
+            val credential = result.credential
+
+            if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                val idToken = googleIdTokenCredential.idToken
+
+                c.auth.signInWith(IDToken) {
+                    this.provider = Google
+                    this.idToken = idToken
+                }
+
+                val user = c.auth.currentUserOrNull()
+                _currentUser.value = user
+                setGuestMode(false)
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Google kimlik doğrulaması tamamlanamadı."))
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Result.failure(Exception("Giriş işlemi iptal edildi."))
+        } catch (e: Exception) {
+            val raw = e.message ?: e.localizedMessage ?: ""
+            val clean = when {
+                raw.contains("16:") || raw.contains("Canceled", ignoreCase = true) || raw.contains("cancelled", ignoreCase = true) ->
+                    "Giriş işlemi kullanıcı tarafından iptal edildi."
+                raw.contains("10:") || raw.contains("Developer error", ignoreCase = true) ->
+                    "Google Client ID / SHA-1 yapılandırma hatası. Lütfen Google Cloud Console'da SHA-1 parmak izinizi kontrol edin."
+                else -> "Google ile giriş yapılamadı: ${e.localizedMessage ?: "Bilinmeyen hata"}"
+            }
+            Result.failure(Exception(clean))
         }
     }
 
