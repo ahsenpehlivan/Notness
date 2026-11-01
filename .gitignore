@@ -28,3 +28,6 @@ local.properties
 # Keystore (güvenlik)
 *.jks
 *.keystore
+
+client_secret_*.json
+*.json.secret
