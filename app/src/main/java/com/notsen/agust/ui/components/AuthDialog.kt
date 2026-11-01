@@ -124,7 +124,10 @@ fun AuthDialog(
                                     onDismiss()
                                 },
                                 onFailure = { ex ->
-                                    errorMessage = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
+                                    val msg = ex.localizedMessage ?: "Google ile giriş başlatılamadı."
+                                    if (!msg.contains("iptal", ignoreCase = true)) {
+                                        errorMessage = msg
+                                    }
                                 }
                             )
                         }
