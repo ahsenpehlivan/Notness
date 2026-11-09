@@ -11,7 +11,7 @@
 |---|---|
 | **Uygulama Adı** | Notness |
 | **Paket Adı** | `com.notness` |
-| **Proje Dizini** | `c:\Users\Ahsen\Desktop\projects\NotsenAgust` |
+| **Proje Dizini** | `c:\Users\Ahsen\Desktop\projects\Notness` |
 | **APK Çıktı Yolu** | `app/build/outputs/apk/debug/app-debug.apk` |
 | **Hedef** | Ders PDF'leri ve fotoğrafları üzerine tablet/telefonda kalemle not alan öğrenci |
 | **Android** | minSdk 26, targetSdk 36, compileSdk 36 |
@@ -57,7 +57,7 @@ SQL kurulum betiği: `supabase_tablet_setup.sql` (proje kökünde). Bu SQL'in Su
 ## 🏗️ 3. Mimari ve Dosya Haritası
 
 ```
-c:\Users\Ahsen\Desktop\projects\NotsenAgust\
+c:\Users\Ahsen\Desktop\projects\Notness\
 ├── local.properties              ← Supabase keys + SDK path (ASLA git'e gönderme)
 ├── gradle.properties             ← -Xmx3072m (3GB heap — kaldırma, build çöker)
 ├── settings.gradle.kts
@@ -114,7 +114,7 @@ PowerShell terminalinden:
 
 ```powershell
 # Proje dizinine geç
-cd "c:\Users\Ahsen\Desktop\projects\NotsenAgust"
+cd "c:\Users\Ahsen\Desktop\projects\Notness"
 
 # Hızlı derleme kontrolü (APK üretmez, sadece Kotlin kodu derler)
 .\gradlew.bat compileDebugKotlin
