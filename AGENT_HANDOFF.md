@@ -1,4 +1,4 @@
-# 🤖 NOTSEN NOT — TAM AI AGENT DEVİR KILAVUZU
+# 🤖 NOTNESS — TAM AI AGENT DEVİR KILAVUZU
 
 > **Bu Belgenin Amacı:**
 > Bu belge, projeyi devralacak **yeni kullanıcının yapay zeka kodlama asistanı (AI Agent)** için hazırlanmış eksiksiz bir teknik el kitabıdır. Proje sahibi yazılımı bilmemektedir; tüm derleme, hata ayıklama ve yeni özellik ekleme adımlarını **sen (yeni Agent)** yürüteceksin. Kullanıcı senden APK ister, sen üretirsin. Kod sorusu sormaz. Bu belgede mimari, çözülmüş kritik bug'lar, hassas API anahtarları, her dosyanın tam işlevi ve yol haritası yer almaktadır.
@@ -9,8 +9,8 @@
 
 | Alan | Değer |
 |---|---|
-| **Uygulama Adı** | Notsen Not |
-| **Paket Adı** | `com.notsen.agust` |
+| **Uygulama Adı** | Notness |
+| **Paket Adı** | `com.notness` |
 | **Proje Dizini** | `c:\Users\Ahsen\Desktop\projects\NotsenAgust` |
 | **APK Çıktı Yolu** | `app/build/outputs/apk/debug/app-debug.apk` |
 | **Hedef** | Ders PDF'leri ve fotoğrafları üzerine tablet/telefonda kalemle not alan öğrenci |
@@ -30,17 +30,27 @@ Kullanıcı bu bilgilerin bu belgede açıkça yer almasına izin vermiştir.
 sdk.dir=C\:\\Users\\Ahsen\\AppData\\Local\\Android\\Sdk
 SUPABASE_URL=https\://lzjtnelvlqxjrtcubpba.supabase.co
 SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx6anRuZWx2bHF4anJ0Y3VicGJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzczODI1NjMsImV4cCI6MjA5Mjk1ODU2M30.McL_nmwwxKByN2wDbIA17vkq3dN1DAe4bi3Z5tmlIcY
+GOOGLE_WEB_CLIENT_ID=848180642106-rmih4ruc7kb3veeeork5rg2m7hm160k5.apps.googleusercontent.com
 ```
 
-> **Önemli:** `local.properties` dosyasını okuyan `app/build.gradle.kts` bu değerleri `BuildConfig.SUPABASE_URL` ve `BuildConfig.SUPABASE_ANON_KEY` olarak APK'ya gömer. Bu dosya mevcut projedeyse dokunmana gerek yok.
+> **Önemli:** `local.properties` dosyasını okuyan `app/build.gradle.kts` bu değerleri `BuildConfig.SUPABASE_URL`, `BuildConfig.SUPABASE_ANON_KEY` ve `BuildConfig.GOOGLE_WEB_CLIENT_ID` olarak APK'ya gömer. `GOOGLE_WEB_CLIENT_ID`, Notsen Supabase GoTrue üzerindeki Google OAuth Web Client ID ile birebir aynı olmalıdır (`624790572416-...` gibi farklı proje ID'si kullanılırsa yerel Credential Manager Google girişi reddedilir).
 
-### Supabase Tablo İzolasyonu
-Bu Supabase projesinde başka web uygulamaları da var. Bu uygulama **yalnızca şu üç izole tabloyu** kullanır:
-- `notsen_tablet_folders` (Klasörler)
-- `notsen_tablet_docs` (Belge metadata'sı)
-- `notsen_tablet_annotations` (Sayfa çizimleri ve vektör vuruşları - JSON formatında)
+### Notness Ortak Hesap Sistemi & Web Ayrımı
+Notness Web, Notness Mobil ve Notness Tablet (`com.notness`) aynı Supabase projesindeki ortak `auth.users` tablosunu paylaşır (Google, GitHub ve E-posta/Şifre ile tek hesap). Ancak üç kritik kural uygulanır:
+1. **Google & GitHub OAuth Akışı (`c.auth.signInWith(Google)` / `Github`):** Notsen Mobil (`com.notsen`) ile birebir aynı şekilde doğrudan Supabase OAuth Custom Tab akışı kullanılır (`install(Auth) { scheme = "notsen"; host = "auth" }`). Yerel Android `CredentialManager` (`GetGoogleIdOption`) **kullanılmaz**, çünkü Google Cloud Console'da her geliştirici/release SHA-1 sertifikası tanımlı olmadığında Play Services hesap seçildikten sonra `RESULT_CANCELED` (`GetCredentialCancellationException`) döndürerek girişi sessizce iptal eder.
+2. **OAuth Deep Link (`notsen://auth`) & Anlık JWT Çözümleme:** Mobil `signUpWith(Email)` ve `resetPasswordForEmail` çağrılarına `redirectUrl = "notsen://auth"` verilir; Google/GitHub girişleri varsayılan `notsen://auth` şemasını kullanır. `FlowType.IMPLICIT` geri dönüşlerinde (`notsen://auth#access_token=...`) `session.user` başlangıçta `null` geldiği için `SupabaseSyncManager.applyAuthenticatedSession()` önce `access_token` JWT içinden `sub`, `email` ve `user_metadata` alanlarını 0ms'de çözerek ana ekranı anında açar, ardından arka planda `retrieveUserForCurrentSession(updateSession = true)` ile tam profil verisini günceller.
+3. **Tablo, Storage ve Yerel Çalışma Alanı İzolasyonu:** Bu uygulama Supabase'de **yalnızca şu üç izole tabloyu ve özel Storage bucket'ını** kullanır (`user_id = auth.uid()` katı RLS ile):
+   - `notsen_tablet_folders` (Klasörler — her zaman benzersiz UUID `id` kullanılır, statik klasör ID'si kullanılmaz)
+   - `notsen_tablet_docs` (Belge metadata'sı — defter şablonu `NOTEBOOK:<TEMPLATE>` formatında saklanır)
+   - `notsen_tablet_annotations` (Sayfa çizimleri ve vektör vuruşları - JSON formatında)
+   - `notsen_tablet_files` (Özel Supabase Storage bucket — PDF ve görsel ikili dosyaları `{user_id}/{doc_id}.pdf` veya `.jpg` olarak yedekler; cihaz değişiminde otomatik indirir)
 
 SQL kurulum betiği: `supabase_tablet_setup.sql` (proje kökünde). Bu SQL'in Supabase Dashboard > SQL Editor üzerinden çalıştırılmış olması gerekir.
+
+### Sıfır Veri Kaybı (Zero-Data-Loss) Mimarisi
+- **Atomik Disk Kaydı (`fd.sync()` + `.bak` Kurtarma):** `StorageManager` ve `NotesRepository`, her yazma işleminde benzersiz `.tmp` dosyasına yazar, `output.fd.sync()` ile donanım diskine flush eder, önceki sağlam dosyayı `.bak` olarak korur ve `ATOMIC_MOVE` ile hedefe taşır. Ani pil bitmesi veya çökme sonrası bozuk JSON algılanırsa otomatik olarak `.bak` yedeğinden kurtarılır.
+- **Yalnızca Değişen Sayfaları Yazma (`dirtyPages`):** `CanvasState` yalnızca gerçekten çizim/silme/taşıma yapılan sayfaları `dirtyPages` kümesinde işaretler; yüklenmemiş sayfalar (ör. PDF açılıp hemen geri çıkıldığında Sayfa 0) asla boş listeyle ezilmez.
+- **Uygulama Kapsamlı Kayıt & Yaşam Döngüsü Senkronizasyonu:** Çizgi bitimi kayıtları UI scope yerine iptal edilemeyen `NotnessApplication.applicationScope` üzerinde `Mutex` ile sıralı çalışır. Ayrıca çizim sırasında 4 saniyelik debounce ile ve ekran kilitlendiğinde / arka plana atıldığında (`Lifecycle.Event.ON_STOP`) otomatik yerel flush + bulut senkronizasyonu tetiklenir.
 
 ---
 
@@ -59,9 +69,9 @@ c:\Users\Ahsen\Desktop\projects\NotsenAgust\
     ├── build.gradle.kts          ← Tüm dependencies buraya
     └── src/main/
         ├── AndroidManifest.xml   ← READ_MEDIA_IMAGES, INTERNET, hardwareAccelerated=true
-        └── java/com/notsen/agust/
+        └── java/com/notness/
             ├── MainActivity.kt           ← enableEdgeToEdge + statusBarsPadding + navBarsPadding
-            ├── NotsenApplication.kt      ← Singleton DI (StorageManager, NotesRepository, SupabaseSyncManager)
+            ├── NotnessApplication.kt     ← Singleton DI (StorageManager, NotesRepository, SupabaseSyncManager)
             ├── data/
             │   ├── model/
             │   │   ├── Document.kt       ← Belge modeli (PDF/IMAGE/NOTEBOOK, pageCount, filePath, folderId...)
@@ -77,7 +87,10 @@ c:\Users\Ahsen\Desktop\projects\NotsenAgust\
             │   │   ├── TabletDrawingCanvas.kt  ← Dikey sürekli akış, culling, pinch-to-zoom, pan, stylus modu
             │   │   └── PaperBackgroundDrawer.kt ← GRID/LINED/DOTTED/BLANK kağıt şablonları
             │   └── pdf/
-            │       └── PdfRendererHelper.kt    ← Thread-safe PdfRenderer, sayfa oranları, thumbnail üretimi
+            │       ├── PdfRendererHelper.kt        ← Thread-safe PdfRenderer, sayfa oranları, thumbnail üretimi
+            │       ├── PdfExportHelper.kt          ← Çizimli PDF dışa aktarma (Export)
+            │       ├── OfficeToPdfConverter.kt     ← Cihaz içi çevrimdışı .pptx ve .docx -> PDF dönüştürücü motor
+            │       └── LegacyOfficePdfConverter.kt ← Cihaz içi eski .ppt ve .doc (OLE2 97-2003) -> PDF dönüştürücü
             └── ui/
                 ├── components/
                 │   ├── ColorPickerDialog.kt    ← 24 renk paleti + RGB kaydırıcı
@@ -255,6 +268,11 @@ class CanvasState {
 - **Sebep:** `androidx.compose.foundation.horizontalScroll` fully-qualified inline kullanım.
 - **Çözüm:** En üste proper import: `import androidx.compose.foundation.horizontalScroll`
 
+### Bug 8: Google ile Girişte Hesap Seçince Giriş Ekranına Geri Dönme
+- **Sebep 1:** Android `CredentialManager` (`GetGoogleIdOption`) Google Cloud'da paket adı + SHA-1 kaydı olmadığında hesap seçildikten sonra `GetCredentialCancellationException` fırlatarak OAuth fallback'e düşmeden işlemi iptal ediyordu.
+- **Sebep 2:** `supabase-kt` varsayılan `FlowType.IMPLICIT` (`notsen://auth#access_token=...`) dönüşünde `session.user` başlangıçta `null` geldiği için `updateAuthenticatedUser(session.user)` `_currentUser`'ı boş bırakıyordu.
+- **Çözüm:** Doğrudan `c.auth.signInWith(Google)` kullanılır ve `applyAuthenticatedSession()` içinde `access_token` JWT payload'ı anında çözülerek oturum 0ms'de aktif edilir (`SupabaseSyncManager.kt`).
+
 ---
 
 ## 🗺️ 8. Kullanıcı Yol Haritası (Gelecek Özellikler)
@@ -315,19 +333,20 @@ BoxWithConstraints {
 
 ## 📦 10. Veri Depolama Yapısı
 
-### Yerel Depolama (Offline-first)
+### Yerel Depolama (Çoklu Kullanıcı İzole & Offline-first)
 ```
 context.filesDir/
-├── library_metadata.json          ← Tüm klasör ve belge listesi (NotesRepository)
+├── library_metadata_guest.json          ← Misafir modu klasör ve belge listesi
+├── library_metadata_user_{userId}.json  ← Her kullanıcı hesabına özel izole çalışma alanı
 ├── documents/
-│   ├── {docId}.pdf                ← PDF dosyası
-│   └── {docId}.jpg                ← Görsel dosyası
+│   ├── {docId}.pdf                      ← PDF dosyası
+│   └── {docId}.jpg                      ← Görsel dosyası
 ├── annotations/
-│   ├── {docId}_p0.json            ← 0. sayfa çizimleri (CanvasPageData JSON)
-│   ├── {docId}_p1.json            ← 1. sayfa çizimleri
+│   ├── {docId}_p0.json                  ← 0. sayfa çizimleri (CanvasPageData JSON)
+│   ├── {docId}_p1.json                  ← 1. sayfa çizimleri
 │   └── ...
 └── thumbnails/
-    └── {docId}_thumb.jpg          ← Küçük resim
+    └── {docId}_thumb.jpg                ← Küçük resim
 ```
 
 ### Annotation JSON Formatı (`CanvasPageData`)
@@ -398,4 +417,4 @@ AutoMirrored ikonları kullanıldı, tüm derleme uyarıları 0'a indirildi.
 
 ---
 
-*Bu belge Notsen Not projesinin tüm AI Agent'ları için birincil başvuru kaynağıdır. Kod değiştirdiğinde mimari kuralları koru, yeni özellik eklediğinde bu belgeyi güncelle.*
+*Bu belge Notness projesinin tüm AI Agent'ları için birincil başvuru kaynağıdır. Kod değiştirdiğinde mimari kuralları koru, yeni özellik eklediğinde bu belgeyi güncelle.*

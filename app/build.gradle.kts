@@ -13,11 +13,11 @@ if (localPropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.notsen.agust"
+    namespace = "com.notness"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.notsen.agust"
+        applicationId = "com.notness"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -30,7 +30,7 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("SUPABASE_URL", "https://lzjtnelvlqxjrtcubpba.supabase.co")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${localProperties.getProperty("SUPABASE_ANON_KEY", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx6anRuZWx2bHF4anJ0Y3VicGJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzczODI1NjMsImV4cCI6MjA5Mjk1ODU2M30.McL_nmwwxKByN2wDbIA17vkq3dN1DAe4bi3Z5tmlIcY")}\"")
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProperties.getProperty("GOOGLE_WEB_CLIENT_ID", "624790572416-69dvk0235atm70gvv84fhrlnd4decs4j.apps.googleusercontent.com")}\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProperties.getProperty("GOOGLE_WEB_CLIENT_ID", "848180642106-rmih4ruc7kb3veeeork5rg2m7hm160k5.apps.googleusercontent.com")}\"")
     }
 
     buildTypes {
@@ -58,6 +58,12 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    configurations.all {
+        resolutionStrategy {
+            force("androidx.browser:browser:1.8.0")
+        }
+    }
 }
 
 dependencies {
@@ -79,14 +85,16 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.google.id)
 
-    // Kotlinx Serialization & Coil
+    // Kotlinx Serialization, Coil & PDFBox-Android (for unlocking/repairing protected or damaged PDFs)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
+    implementation(libs.pdfbox.android)
 
     // Supabase & Ktor
     implementation(platform(libs.supabase.bom))
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
+    implementation(libs.supabase.storage)
     implementation(libs.ktor.client.okhttp)
 
     // Coroutines

@@ -1,4 +1,4 @@
-# Notsen Not - Android Tablet Not Alma & PDF/Fotoğraf Çizim Uygulaması
+# Notness - Android Tablet Not Alma & PDF/Fotoğraf Çizim Uygulaması
 
 Derslerde tablet ile not tutmak, cihazdaki PDF ve ders tahtası fotoğraflarını açarak üzerlerine farklı kalemlerle çizim yapmak ve klasörleyerek arşivlemek için sıfırdan geliştirilmiş modern Jetpack Compose uygulaması.
 
