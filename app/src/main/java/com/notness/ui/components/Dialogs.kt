@@ -1,5 +1,9 @@
 package com.notness.ui.components
 
+import androidx.compose.ui.unit.em
+
+import com.notness.ui.theme.PillShape
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,7 +76,7 @@ fun CreateFolderDialog(
         title = {
             Text(
                 "Yeni Klasör",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.03).em)
             )
         },
         text = {
@@ -84,7 +88,7 @@ fun CreateFolderDialog(
                     placeholder = { Text("örn. Fizik, Matematik, Projeler") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -137,7 +141,7 @@ fun CreateFolderDialog(
                     }
                 },
                 enabled = folderName.isNotBlank(),
-                shape = RoundedCornerShape(8.dp),
+                shape = PillShape,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text("Oluştur", fontWeight = FontWeight.Bold)
@@ -173,7 +177,7 @@ fun CreateNotebookDialog(
         title = {
             Text(
                 "Yeni Defter",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.03).em)
             )
         },
         text = {
@@ -185,7 +189,7 @@ fun CreateNotebookDialog(
                     placeholder = { Text("örn. Ders Notları, Formüller") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -207,7 +211,7 @@ fun CreateNotebookDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { selectedTemplate = tmpl }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -236,7 +240,7 @@ fun CreateNotebookDialog(
                     }
                 },
                 enabled = title.isNotBlank(),
-                shape = RoundedCornerShape(8.dp),
+                shape = PillShape,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text("Defteri Başlat", fontWeight = FontWeight.Bold)
@@ -273,7 +277,7 @@ fun MoveToFolderDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (currentFolderId == null) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
                             .clickable { onSelectFolder(null) }
                             .padding(12.dp),
@@ -299,7 +303,7 @@ fun MoveToFolderDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
                             .clickable { onSelectFolder(folder.id) }
                             .padding(12.dp),

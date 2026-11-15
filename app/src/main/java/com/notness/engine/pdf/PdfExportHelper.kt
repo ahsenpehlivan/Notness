@@ -7,9 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import com.notness.data.model.Document
 import com.notness.data.model.DocumentType
 import com.notness.data.model.DrawingStroke
@@ -20,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -41,39 +39,32 @@ object PdfExportHelper {
 
         val resolvedSourceFile = storageManager.resolveDocumentFile(document)
 
-        val origFileDescriptor = if (document.type == DocumentType.PDF && resolvedSourceFile != null) {
-            ParcelFileDescriptor.open(resolvedSourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
+        val pdfHelper = if (document.type == DocumentType.PDF && resolvedSourceFile != null && resolvedSourceFile.exists()) {
+            try {
+                PdfRendererHelper(resolvedSourceFile)
+            } catch (_: Throwable) {
+                null
+            }
         } else null
 
-        val pdfRenderer = origFileDescriptor?.let { PdfRenderer(it) }
-
         try {
+            val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             for (p in 0 until totalPageCount) {
                 var pageWidth = 1600
                 var pageHeight = 2262
 
                 var bgBitmap: Bitmap? = null
 
-                if (pdfRenderer != null && p < pdfRenderer.pageCount) {
-                    val page = pdfRenderer.openPage(p)
-                    val pw = page.width.coerceAtLeast(100)
-                    val ph = page.height.coerceAtLeast(100)
+                if (pdfHelper != null && p < pdfHelper.pageCount) {
+                    val ratio = pdfHelper.getPageAspectRatio(p)
                     pageWidth = 1600
-                    pageHeight = (1600f * (ph.toFloat() / pw.toFloat())).toInt()
-
-                    val bmp = Bitmap.createBitmap(pageWidth, pageHeight, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(Color.WHITE)
-                    val matrix = android.graphics.Matrix().apply {
-                        postScale(pageWidth.toFloat() / pw.toFloat(), pageHeight.toFloat() / ph.toFloat())
-                    }
-                    page.render(bmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                    page.close()
-                    bgBitmap = bmp
+                    pageHeight = (1600f * ratio).toInt().coerceIn(200, 3600)
+                    bgBitmap = pdfHelper.renderPage(p, 1600)
                 } else if (document.type == DocumentType.IMAGE && p == 0 && resolvedSourceFile != null) {
                     val bmp = android.graphics.BitmapFactory.decodeFile(resolvedSourceFile.absolutePath)
                     if (bmp != null) {
-                        pageWidth = bmp.width
-                        pageHeight = bmp.height
+                        pageWidth = 1600
+                        pageHeight = (1600f * (bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f))).toInt().coerceIn(200, 3600)
                         bgBitmap = bmp
                     }
                 }
@@ -84,7 +75,13 @@ object PdfExportHelper {
 
                 // 1. Draw background
                 if (bgBitmap != null && !bgBitmap.isRecycled) {
-                    canvas.drawBitmap(bgBitmap, 0f, 0f, null)
+                    canvas.drawBitmap(
+                        bgBitmap,
+                        Rect(0, 0, bgBitmap.width, bgBitmap.height),
+                        RectF(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat()),
+                        bitmapPaint
+                    )
+                    bgBitmap.recycle()
                 } else {
                     drawBackgroundTemplate(canvas, template, pageWidth.toFloat(), pageHeight.toFloat())
                 }
@@ -109,8 +106,7 @@ object PdfExportHelper {
             }
         } finally {
             pdfDoc.close()
-            pdfRenderer?.close()
-            origFileDescriptor?.close()
+            pdfHelper?.close()
         }
 
         exportFile

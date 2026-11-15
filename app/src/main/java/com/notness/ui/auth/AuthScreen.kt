@@ -1,5 +1,17 @@
 package com.notness.ui.auth
 
+import com.notness.ui.theme.PillShape
+import com.notness.ui.theme.LocalNotnessTheme
+import com.notness.ui.theme.NotnessFonts
+import com.notness.ui.theme.NotnessLogoMark
+import com.notness.ui.theme.NotnessTitleGradient
+import com.notness.ui.theme.NotnessTokens
+import com.notness.ui.theme.ambientGlow
+import com.notness.ui.theme.glass
+import com.notness.ui.theme.glowShadow
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.draw.rotate
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -145,7 +157,8 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .ambientGlow(MaterialTheme.colorScheme.primary, LocalNotnessTheme.current.isDark),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -185,38 +198,28 @@ fun AuthScreen(
             }
 
             // App Logo & Header
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "Notness Logo",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
+            Spacer(modifier = Modifier.height(8.dp))
+            NotnessLogoMark(size = 68.dp)
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = "Notness",
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = MaterialTheme.typography.displaySmall.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    letterSpacing = 1.sp
-                )
+                    fontSize = 42.sp,
+                    letterSpacing = (-0.05).em,
+                    brush = if (LocalNotnessTheme.current.isDark) NotnessTitleGradient else null
+                ),
+                color = MaterialTheme.colorScheme.onBackground
             )
+            Text(
+                text = "Defterin artık tablette",
+                fontFamily = NotnessFonts.Hand,
+                fontSize = 24.sp,
+                color = LocalNotnessTheme.current.accentHover,
+                modifier = Modifier.rotate(-2f)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = "Tablet Ders Notu & PDF Çalışma Alanı",
@@ -232,10 +235,10 @@ fun AuthScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                    .padding(24.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                    .border(1.dp, NotnessTokens.lineStrong, RoundedCornerShape(28.dp))
+                    .padding(22.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // Google OAuth Button
@@ -267,7 +270,7 @@ fun AuthScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = PillShape,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -314,7 +317,7 @@ fun AuthScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = PillShape,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -359,14 +362,14 @@ fun AuthScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(PillShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .padding(4.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(PillShape)
                                 .background(if (!isSignUpTab) MaterialTheme.colorScheme.primary else Color.Transparent)
                                 .clickable {
                                     isSignUpTab = false
@@ -388,7 +391,7 @@ fun AuthScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(PillShape)
                                 .background(if (isSignUpTab) MaterialTheme.colorScheme.primary else Color.Transparent)
                                 .clickable {
                                     isSignUpTab = true
@@ -414,9 +417,9 @@ fun AuthScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                                 .padding(14.dp)
                         ) {
                             Row(
@@ -497,7 +500,7 @@ fun AuthScreen(
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary
                                 ),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = PillShape,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
@@ -558,7 +561,7 @@ fun AuthScreen(
                             focusedLabelColor = MaterialTheme.colorScheme.primary,
                             cursorColor = MaterialTheme.colorScheme.primary
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -610,7 +613,7 @@ fun AuthScreen(
                             focusedLabelColor = MaterialTheme.colorScheme.primary,
                             cursorColor = MaterialTheme.colorScheme.primary
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -662,7 +665,7 @@ fun AuthScreen(
                                 focusedLabelColor = MaterialTheme.colorScheme.primary,
                                 cursorColor = MaterialTheme.colorScheme.primary
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -673,9 +676,9 @@ fun AuthScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
-                                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                                 .padding(12.dp)
                         ) {
                             Text(
@@ -695,7 +698,7 @@ fun AuthScreen(
                                         errorAction = AuthHelperAction.NONE
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = PillShape,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier.height(34.dp)
                                 ) {
@@ -730,7 +733,7 @@ fun AuthScreen(
                                     },
                                     enabled = !isResendingEmail,
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = PillShape,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier.height(34.dp)
                                 ) {
@@ -751,9 +754,9 @@ fun AuthScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0xFF10B981).copy(alpha = 0.12f))
-                                .border(1.dp, Color(0xFF10B981).copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(0xFF10B981).copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                                 .padding(12.dp)
                         ) {
                             Text(
@@ -851,10 +854,11 @@ fun AuthScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = PillShape,
                         modifier = Modifier
+                            .glowShadow(MaterialTheme.colorScheme.primary)
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(50.dp)
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
@@ -895,7 +899,7 @@ fun AuthScreen(
                     OutlinedButton(
                         onClick = onContinueAsGuest,
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = PillShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
@@ -919,8 +923,11 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Ecosystem Security Badge
+            // Ecosystem Security Badge (site .badge)
             Row(
+                modifier = Modifier
+                    .glass(PillShape, MaterialTheme.colorScheme.surface.copy(alpha = 0.55f), NotnessTokens.lineStrong)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -981,7 +988,7 @@ fun AuthScreen(
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -1022,7 +1029,7 @@ fun AuthScreen(
                     },
                     enabled = !resetLoading,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     if (resetLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)

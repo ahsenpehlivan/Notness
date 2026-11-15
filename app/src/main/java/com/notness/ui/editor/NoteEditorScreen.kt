@@ -1,5 +1,11 @@
 package com.notness.ui.editor
 
+import com.notness.ui.theme.PillShape
+import com.notness.ui.theme.LocalNotnessTheme
+import com.notness.ui.theme.ambientGlow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.em
+
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -37,7 +43,6 @@ import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
@@ -70,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -82,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -110,7 +117,7 @@ import kotlinx.coroutines.withContext
 val CleanPaletteColors = listOf(
     Color(0xFF0F172A), // Klasik Siyah
     Color(0xFFE63946), // Notness Mercan
-    Color(0xFF2563EB), // Mavi
+    Color(0xFF4361EE), // Notness Mavisi
     Color(0xFF16A34A), // Yeşil
     Color(0xFFFACC15)  // Vurgu Sarısı
 )
@@ -131,7 +138,70 @@ fun NoteEditorScreen(
     var currentPageIndex by remember { mutableIntStateOf(0) }
     var totalPages by remember { mutableIntStateOf(document.pageCount.coerceAtLeast(1)) }
 
-    val canvasState = remember { CanvasState() }
+    val savedStylusOnlyMode by repo.isStylusOnlyMode.collectAsState()
+    val savedAutoShapeEnabled by repo.isAutoShapeEnabled.collectAsState()
+    val savedContinuousMode by repo.isContinuousMode.collectAsState()
+
+    val canvasState = remember {
+        CanvasState(
+            initialStylusOnlyMode = repo.isStylusOnlyMode.value,
+            initialAutoShapeEnabled = repo.isAutoShapeEnabled.value,
+            initialContinuousMode = repo.isContinuousMode.value,
+            initialEraserMode = repo.getSavedEraserMode(),
+            initialStrokeWidth = repo.getSavedStrokeWidth(),
+            initialHighlighterWidth = repo.getSavedHighlighterWidth(),
+            initialEraserWidth = repo.getSavedEraserWidth(),
+            initialActiveColor = Color(repo.getSavedActiveColorHex().toInt())
+        )
+    }
+
+    // Keep CanvasState in sync with repository preferences and persist any user changes immediately
+    LaunchedEffect(savedStylusOnlyMode) {
+        if (canvasState.stylusOnlyMode != savedStylusOnlyMode) {
+            canvasState.stylusOnlyMode = savedStylusOnlyMode
+        }
+    }
+    LaunchedEffect(savedAutoShapeEnabled) {
+        if (canvasState.isAutoShapeEnabled != savedAutoShapeEnabled) {
+            canvasState.isAutoShapeEnabled = savedAutoShapeEnabled
+        }
+    }
+    LaunchedEffect(savedContinuousMode) {
+        if (canvasState.isContinuousMode != savedContinuousMode) {
+            canvasState.isContinuousMode = savedContinuousMode
+        }
+    }
+    LaunchedEffect(canvasState.stylusOnlyMode) {
+        if (repo.isStylusOnlyMode.value != canvasState.stylusOnlyMode) {
+            repo.setStylusOnlyMode(canvasState.stylusOnlyMode)
+        }
+    }
+    LaunchedEffect(canvasState.isAutoShapeEnabled) {
+        if (repo.isAutoShapeEnabled.value != canvasState.isAutoShapeEnabled) {
+            repo.setAutoShapeEnabled(canvasState.isAutoShapeEnabled)
+        }
+    }
+    LaunchedEffect(canvasState.isContinuousMode) {
+        if (repo.isContinuousMode.value != canvasState.isContinuousMode) {
+            repo.setContinuousMode(canvasState.isContinuousMode)
+        }
+    }
+    LaunchedEffect(canvasState.eraserMode) {
+        repo.setSavedEraserMode(canvasState.eraserMode)
+    }
+    LaunchedEffect(canvasState.strokeWidth) {
+        repo.setSavedStrokeWidth(canvasState.strokeWidth)
+    }
+    LaunchedEffect(canvasState.highlighterWidth) {
+        repo.setSavedHighlighterWidth(canvasState.highlighterWidth)
+    }
+    LaunchedEffect(canvasState.eraserWidth) {
+        repo.setSavedEraserWidth(canvasState.eraserWidth)
+    }
+    LaunchedEffect(canvasState.activeColor) {
+        repo.setSavedActiveColorHex(canvasState.activeColor.toArgb().toLong() and 0xFFFFFFFFL)
+    }
+
     val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap?>() }
     val pageAspectRatios = remember { mutableStateMapOf<Int, Float>() }
 
@@ -142,12 +212,15 @@ fun NoteEditorScreen(
     var strokeSyncTick by remember(document.id) { mutableIntStateOf(0) }
     var hasUnpushedChanges by remember(document.id) { mutableStateOf(false) }
 
-    var showThicknessMenu by remember { mutableStateOf(false) }
     var showShapesMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
     var showPageManager by remember { mutableStateOf(false) }
-    var currentTemplate by remember { mutableStateOf(document.defaultTemplate) }
+    var currentTemplate by remember {
+        mutableStateOf(
+            if (document.type == DocumentType.NOTEBOOK) document.defaultTemplate else PageTemplate.BLANK
+        )
+    }
     var isExporting by remember { mutableStateOf(false) }
 
     // Sequential, race-free initialization: resolve or download PDF/Image first, then load all page strokes
@@ -170,22 +243,23 @@ fun NoteEditorScreen(
                             val firstRatio = h.getPageAspectRatio(0)
                             Triple(h, count, firstRatio)
                         }
-                        pdfHelper = helper
-                        resolvedPages = pages
-                        totalPages = pages
-
-                        // Populate initial aspect ratios in bulk so even 1000-page textbooks open immediately
+                        // Populate initial aspect ratios BEFORE setting pdfHelper so pageBoundsList is accurate on first render
                         val initialMap = HashMap<Int, Float>(pages)
                         for (i in 0 until pages) {
                             initialMap[i] = firstPageRatio
                         }
                         pageAspectRatios.putAll(initialMap)
+                        resolvedPages = pages
+                        totalPages = pages
+                        pdfHelper = helper
 
-                        // Refine exact per-page aspect ratios asynchronously in background
-                        if (pages > 1) {
+                        // Refine exact per-page aspect ratios asynchronously AFTER initial visible pages have rendered
+                        if (pages in 2..150) {
                             launch(Dispatchers.IO) {
+                                delay(800L)
                                 val changedRatios = LinkedHashMap<Int, Float>()
                                 for (i in 1 until pages) {
+                                    kotlinx.coroutines.yield()
                                     val r = helper.getPageAspectRatio(i)
                                     if (kotlin.math.abs(r - firstPageRatio) > 0.005f) {
                                         changedRatios[i] = r
@@ -198,10 +272,18 @@ fun NoteEditorScreen(
                                 }
                             }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         e.printStackTrace()
                         Toast.makeText(context, storage.describePdfImportError(e), Toast.LENGTH_LONG).show()
                     }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "PDF kaynak dosyası bu cihazda bulunamadı veya buluttan henüz indirilemedi.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
             DocumentType.IMAGE -> {
@@ -251,29 +333,27 @@ fun NoteEditorScreen(
         annotationsLoaded = true
     }
 
-    // Dynamically load PDF pages near visible page
+    // Dynamically load PDF pages in outward priority order starting from the currently visible page
     LaunchedEffect(currentPageIndex, pdfHelper, totalPages) {
         val helper = pdfHelper ?: return@LaunchedEffect
-        val startPage = (currentPageIndex - 2).coerceAtLeast(0)
-        val endPage = (currentPageIndex + 2).coerceAtMost(totalPages - 1)
 
-        for (p in startPage..endPage) {
-            if (!pageBitmaps.containsKey(p) || pageBitmaps[p] == null) {
-                scope.launch {
-                    val bmp = helper.renderPage(p, 1600)
-                    if (bmp != null) {
-                        pageBitmaps[p] = bmp
-                        if (bmp.width > 0) {
-                            pageAspectRatios[p] = bmp.height.toFloat() / bmp.width.toFloat()
-                        }
+        val keysToRemove = pageBitmaps.keys.filter { kotlin.math.abs(it - currentPageIndex) > 5 }
+        for (k in keysToRemove) {
+            pageBitmaps.remove(k)
+        }
+
+        val priorityOffsets = intArrayOf(0, 1, -1, 2, -2, 3, -3)
+        for (offset in priorityOffsets) {
+            val p = currentPageIndex + offset
+            if (p in 0 until totalPages && (!pageBitmaps.containsKey(p) || pageBitmaps[p] == null)) {
+                val bmp = helper.renderPage(p, 1600)
+                if (bmp != null) {
+                    pageBitmaps[p] = bmp
+                    if (bmp.width > 0) {
+                        pageAspectRatios[p] = bmp.height.toFloat() / bmp.width.toFloat()
                     }
                 }
             }
-        }
-
-        val keysToRemove = pageBitmaps.keys.filter { kotlin.math.abs(it - currentPageIndex) > 4 }
-        for (k in keysToRemove) {
-            pageBitmaps.remove(k)
         }
     }
 
@@ -369,6 +449,7 @@ fun NoteEditorScreen(
         }
     }
 
+    val outlineColor = MaterialTheme.colorScheme.outline
     Column(modifier = Modifier.fillMaxSize()) {
         // --- CLEAN TABLET TOOLBAR ---
         Surface(
@@ -376,9 +457,21 @@ fun NoteEditorScreen(
                 .fillMaxWidth()
                 .zIndex(10f),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp
+            tonalElevation = 0.dp
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ambientGlow(MaterialTheme.colorScheme.primary, LocalNotnessTheme.current.isDark)
+                    .drawBehind {
+                        drawLine(
+                            color = outlineColor,
+                            start = androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f),
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f),
+                            strokeWidth = 1f
+                        )
+                    }
+            ) {
                 // Tier 1: Document Title, Page Pill, Undo/Redo & More Menu
                 Row(
                     modifier = Modifier
@@ -407,7 +500,11 @@ fun NoteEditorScreen(
                     ) {
                         Text(
                             text = document.title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 19.sp,
+                                letterSpacing = (-0.03).em
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -419,9 +516,9 @@ fun NoteEditorScreen(
                         // Page Manager Trigger Pill
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(PillShape)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outline, PillShape)
                                 .clickable { showPageManager = true }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -481,8 +578,10 @@ fun NoteEditorScreen(
                     // Continuous / Single Page Mode Toggle
                     IconButton(
                         onClick = {
-                            canvasState.isContinuousMode = !canvasState.isContinuousMode
-                            if (!canvasState.isContinuousMode) {
+                            val newMode = !canvasState.isContinuousMode
+                            canvasState.isContinuousMode = newMode
+                            repo.setContinuousMode(newMode)
+                            if (!newMode) {
                                 canvasState.activeStrokePageIndex = currentPageIndex
                             }
                         },
@@ -496,7 +595,7 @@ fun NoteEditorScreen(
                         )
                     }
 
-                    // More Menu (Clear page, reset zoom, share PDF)
+                    // More Menu (Quick toggles, clear page, reset zoom, share PDF)
                     Box {
                         IconButton(
                             onClick = { showMoreMenu = true },
@@ -514,6 +613,59 @@ fun NoteEditorScreen(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (canvasState.stylusOnlyMode) "Stylus Modu: Açık" else "Stylus Modu: Kapalı",
+                                        fontWeight = if (canvasState.stylusOnlyMode) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.BorderColor,
+                                        contentDescription = null,
+                                        tint = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (canvasState.stylusOnlyMode) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                    }
+                                },
+                                onClick = {
+                                    val newMode = !canvasState.stylusOnlyMode
+                                    canvasState.stylusOnlyMode = newMode
+                                    repo.setStylusOnlyMode(newMode)
+                                    showMoreMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (canvasState.isAutoShapeEnabled) "Akıllı Çizgi & Şekil: Açık" else "Akıllı Çizgi & Şekil: Kapalı",
+                                        fontWeight = if (canvasState.isAutoShapeEnabled) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.AutoFixHigh,
+                                        contentDescription = null,
+                                        tint = if (canvasState.isAutoShapeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (canvasState.isAutoShapeEnabled) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                    }
+                                },
+                                onClick = {
+                                    val newAuto = !canvasState.isAutoShapeEnabled
+                                    canvasState.isAutoShapeEnabled = newAuto
+                                    repo.setAutoShapeEnabled(newAuto)
+                                    showMoreMenu = false
+                                }
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Sayfayı Temizle") },
                                 leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
@@ -579,25 +731,15 @@ fun NoteEditorScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                // Tier 2: Clean Drawing Tools & Quick Palette
+                // Tier 2: Main Drawing Tools + Easy-Access Stylus & Smart Line/Shape Toggles
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Hand/Pan Tool
-                    ToolButton(
-                        icon = Icons.Default.PanTool,
-                        label = "Kaydır",
-                        isSelected = canvasState.isHandToolActive,
-                        onClick = { canvasState.isHandToolActive = !canvasState.isHandToolActive }
-                    )
-
-                    DividerPill()
-
                     // Pen Tool
                     ToolButton(
                         icon = Icons.Default.Edit,
@@ -606,29 +748,100 @@ fun NoteEditorScreen(
                         onClick = {
                             canvasState.isHandToolActive = false
                             canvasState.activeTool = ToolType.PEN
+                            canvasState.clearEraserCursor()
                         }
                     )
 
                     // Highlighter Tool
                     ToolButton(
                         icon = Icons.Default.Highlight,
-                        label = "Vurgulayıcı",
+                        label = "Vurgu",
                         isSelected = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.HIGHLIGHTER,
                         onClick = {
                             canvasState.isHandToolActive = false
                             canvasState.activeTool = ToolType.HIGHLIGHTER
+                            canvasState.clearEraserCursor()
                         }
                     )
 
-                    // Shape Tool with Auto-Snap & Geometry Menu
-                    val isShapeActive = !canvasState.isHandToolActive && (canvasState.isShapeTool(canvasState.activeTool) || canvasState.isAutoShapeEnabled)
+                    // Eraser Tool with Paint-Style Eraser Icon
+                    val isEraserActive = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER
+                    EraserToolButton(
+                        label = if (canvasState.eraserMode == EraserMode.PRECISION) "Silgi" else "Çizgi Silgi",
+                        isSelected = isEraserActive,
+                        onClick = {
+                            if (isEraserActive) {
+                                val nextMode = if (canvasState.eraserMode == EraserMode.PRECISION) {
+                                    EraserMode.STROKE
+                                } else {
+                                    EraserMode.PRECISION
+                                }
+                                canvasState.eraserMode = nextMode
+                                repo.setSavedEraserMode(nextMode)
+                            } else {
+                                canvasState.isHandToolActive = false
+                                canvasState.activeTool = ToolType.ERASER
+                            }
+                        }
+                    )
+
+                    DividerPill()
+
+                    // Direct 1-Tap Stylus Mode Toggle (Right up front in the toolbar!)
+                    ModeTogglePill(
+                        icon = Icons.Default.BorderColor,
+                        label = if (canvasState.stylusOnlyMode) "Stylus: Açık" else "Stylus: Kapalı",
+                        isEnabled = canvasState.stylusOnlyMode,
+                        onClick = {
+                            val newMode = !canvasState.stylusOnlyMode
+                            canvasState.stylusOnlyMode = newMode
+                            repo.setStylusOnlyMode(newMode)
+                        }
+                    )
+
+                    // Direct 1-Tap Smart Line & Smart Shape Toggle (No menu required!)
+                    ModeTogglePill(
+                        icon = Icons.Default.AutoFixHigh,
+                        label = if (canvasState.isAutoShapeEnabled) "Akıllı Çizgi: Açık" else "Akıllı Çizgi: Kapalı",
+                        isEnabled = canvasState.isAutoShapeEnabled,
+                        onClick = {
+                            val newAuto = !canvasState.isAutoShapeEnabled
+                            canvasState.isAutoShapeEnabled = newAuto
+                            repo.setAutoShapeEnabled(newAuto)
+                        }
+                    )
+
+                    DividerPill()
+
+                    // Hand/Pan Tool
+                    ToolButton(
+                        icon = Icons.Default.PanTool,
+                        label = "Kaydır",
+                        isSelected = canvasState.isHandToolActive,
+                        onClick = {
+                            canvasState.isHandToolActive = !canvasState.isHandToolActive
+                            canvasState.clearEraserCursor()
+                        }
+                    )
+
+                    // Geometric Shapes Picker (Separated from Smart Shape auto-toggle)
+                    val isGeometricShapeActive = !canvasState.isHandToolActive && canvasState.isShapeTool(canvasState.activeTool)
+                    val activeShapeLabel = when (canvasState.activeTool) {
+                        ToolType.SHAPE_LINE -> "Çizgi"
+                        ToolType.SHAPE_ARROW -> "Ok"
+                        ToolType.SHAPE_RECTANGLE -> "Kutu"
+                        ToolType.SHAPE_CIRCLE -> "Daire"
+                        ToolType.SHAPE_TRIANGLE -> "Üçgen"
+                        else -> "Şekiller"
+                    }
                     Box {
                         ToolButton(
-                            icon = Icons.Default.AutoFixHigh,
-                            label = if (canvasState.isAutoShapeEnabled) "Şekil (Akıllı)" else "Şekil",
-                            isSelected = isShapeActive,
+                            icon = Icons.Default.Category,
+                            label = activeShapeLabel,
+                            isSelected = isGeometricShapeActive,
                             onClick = {
                                 canvasState.isHandToolActive = false
+                                canvasState.clearEraserCursor()
                                 showShapesMenu = true
                             }
                         )
@@ -637,20 +850,6 @@ fun NoteEditorScreen(
                             expanded = showShapesMenu,
                             onDismissRequest = { showShapesMenu = false }
                         ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (canvasState.isAutoShapeEnabled) "✓ Otomatik Şekil Tanıma (Aktif)" else "Otomatik Şekil Tanıma",
-                                        fontWeight = if (canvasState.isAutoShapeEnabled) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                onClick = {
-                                    canvasState.isAutoShapeEnabled = !canvasState.isAutoShapeEnabled
-                                    showShapesMenu = false
-                                }
-                            )
-                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Düz Çizgi") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null) },
@@ -702,128 +901,322 @@ fun NoteEditorScreen(
                         onClick = {
                             canvasState.isHandToolActive = false
                             canvasState.activeTool = ToolType.LASSO
+                            canvasState.clearEraserCursor()
                         }
                     )
+                }
 
-                    // Eraser Tool
-                    val isEraserActive = !canvasState.isHandToolActive && canvasState.activeTool == ToolType.ERASER
-                    ToolButton(
-                        icon = if (canvasState.eraserMode == EraserMode.STROKE) Icons.Default.CleaningServices else Icons.Default.AutoFixHigh,
-                        label = if (canvasState.eraserMode == EraserMode.STROKE) "Çizgi Silgi" else "Alan Silgi",
-                        isSelected = isEraserActive,
-                        onClick = {
-                            if (isEraserActive) {
-                                canvasState.eraserMode = if (canvasState.eraserMode == EraserMode.STROKE) EraserMode.PRECISION else EraserMode.STROKE
-                            } else {
-                                canvasState.isHandToolActive = false
-                                canvasState.activeTool = ToolType.ERASER
-                            }
-                        }
-                    )
+                // Tier 3: Prominent, Always-Visible Size (Kalınlık / Boyut) & Color Bar
+                if (!canvasState.isHandToolActive && canvasState.activeTool != ToolType.LASSO) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
 
-                    DividerPill()
-
-                    // Quick Palette Colors
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CleanPaletteColors.forEach { col ->
-                            val isSelected = canvasState.activeColor == col
-                            Box(
+                        if (canvasState.activeTool == ToolType.ERASER) {
+                            // --- ERASER MODE & SIZE BAR ---
+                            Row(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(col)
-                                    .clickable { canvasState.activeColor = col }
-                                    .then(
-                                        if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                        else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clip(PillShape)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, PillShape)
+                                    .padding(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val isPrecision = canvasState.eraserMode == EraserMode.PRECISION
+                                Box(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(if (isPrecision) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                        .clickable { canvasState.eraserMode = EraserMode.PRECISION }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Alan Silgi (Paint)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPrecision) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                            )
-                        }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(if (!isPrecision) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                        .clickable { canvasState.eraserMode = EraserMode.STROKE }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Çizgi Silgi",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (!isPrecision) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
 
-                        IconButton(
-                            onClick = { showColorPicker = true },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Palette,
-                                contentDescription = "Renk Paleti",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                            DividerPill()
 
-                    DividerPill()
-
-                    // Stroke Thickness Indicator
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { showThicknessMenu = true }
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(canvasState.strokeWidth.coerceIn(4f, 14f).dp)
-                                    .clip(CircleShape)
-                                    .background(canvasState.activeColor)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${canvasState.strokeWidth.toInt()}px",
+                                text = "Silgi Boyutu:",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                        }
 
-                        DropdownMenu(
-                            expanded = showThicknessMenu,
-                            onDismissRequest = { showThicknessMenu = false }
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp).width(180.dp)) {
-                                Text(text = "Kalem Kalınlığı", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(6.dp))
+                            val eraserPresets = listOf(
+                                12f to "Küçük",
+                                24f to "Orta",
+                                42f to "Büyük",
+                                65f to "Dev"
+                            )
+                            eraserPresets.forEach { (presetWidth, presetName) ->
+                                val isPresetSelected = kotlin.math.abs(canvasState.eraserWidth - presetWidth) < 4f
+                                val dotDp = (presetWidth * 0.24f).coerceIn(6f, 16f).dp
+                                Row(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(
+                                            if (isPresetSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            else MaterialTheme.colorScheme.surface
+                                        )
+                                        .border(
+                                            width = if (isPresetSelected) 1.5.dp else 1.dp,
+                                            color = if (isPresetSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            shape = PillShape
+                                        )
+                                        .clickable { canvasState.eraserWidth = presetWidth }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(dotDp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(Color(0xFFFB7185))
+                                            .border(1.dp, Color(0xFF0F172A), RoundedCornerShape(3.dp))
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = presetName,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isPresetSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            // Inline Slider + px badge for Eraser
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(PillShape)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, PillShape)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
                                 Slider(
-                                    value = canvasState.strokeWidth,
-                                    onValueChange = { canvasState.strokeWidth = it },
-                                    valueRange = 1f..25f
+                                    value = canvasState.eraserWidth,
+                                    onValueChange = { canvasState.eraserWidth = it },
+                                    valueRange = 8f..75f,
+                                    modifier = Modifier
+                                        .width(110.dp)
+                                        .height(26.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "${canvasState.eraserWidth.toInt()}px",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                        }
-                    }
+                        } else {
+                            // --- PEN / HIGHLIGHTER / SHAPE THICKNESS & COLOR BAR ---
+                            val isHighlighter = canvasState.activeTool == ToolType.HIGHLIGHTER
+                            val currentWidth = if (isHighlighter) canvasState.highlighterWidth else canvasState.strokeWidth
+                            val presets = if (isHighlighter) {
+                                listOf(
+                                    14f to "İnce",
+                                    24f to "Orta",
+                                    34f to "Kalın",
+                                    46f to "Çok Kalın"
+                                )
+                            } else {
+                                listOf(
+                                    2f to "İnce",
+                                    4f to "Orta",
+                                    8f to "Kalın",
+                                    14f to "Çok Kalın"
+                                )
+                            }
 
-                    // Stylus Only (Palm Rejection) Mode Toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                else MaterialTheme.colorScheme.surfaceVariant
+                            Text(
+                                text = if (isHighlighter) "Vurgu Boyutu:" else "Kalem Boyutu:",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            .clickable { canvasState.stylusOnlyMode = !canvasState.stylusOnlyMode }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BorderColor,
-                            contentDescription = null,
-                            tint = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (canvasState.stylusOnlyMode) "Stylus Modu" else "Parmak Modu",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (canvasState.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+
+                            // 4 One-Tap Visual Thickness Presets
+                            presets.forEach { (presetVal, label) ->
+                                val tolerance = if (isHighlighter) 3.5f else 1.2f
+                                val isPresetSelected = kotlin.math.abs(currentWidth - presetVal) <= tolerance
+                                val dotSizeDp = if (isHighlighter) {
+                                    (presetVal * 0.34f).coerceIn(6f, 16f).dp
+                                } else {
+                                    (presetVal + 3f).coerceIn(5f, 16f).dp
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(
+                                            if (isPresetSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            else MaterialTheme.colorScheme.surface
+                                        )
+                                        .border(
+                                            width = if (isPresetSelected) 1.5.dp else 1.dp,
+                                            color = if (isPresetSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            shape = PillShape
+                                        )
+                                        .clickable {
+                                            if (isHighlighter) {
+                                                canvasState.highlighterWidth = presetVal
+                                            } else {
+                                                canvasState.strokeWidth = presetVal
+                                            }
+                                        }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(dotSizeDp)
+                                            .clip(CircleShape)
+                                            .background(canvasState.activeColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = label,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isPresetSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            // Inline Smooth Slider + "-" / "+" Fine Controls & Live px Badge
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(PillShape)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, PillShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable {
+                                            if (isHighlighter) {
+                                                canvasState.highlighterWidth = (canvasState.highlighterWidth - 2f).coerceIn(10f, 55f)
+                                            } else {
+                                                canvasState.strokeWidth = (canvasState.strokeWidth - 1f).coerceIn(1f, 25f)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("-", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                }
+
+                                Spacer(modifier = Modifier.width(4.dp))
+
+                                Slider(
+                                    value = currentWidth,
+                                    onValueChange = { newVal ->
+                                        if (isHighlighter) {
+                                            canvasState.highlighterWidth = newVal
+                                        } else {
+                                            canvasState.strokeWidth = newVal
+                                        }
+                                    },
+                                    valueRange = if (isHighlighter) 10f..55f else 1f..25f,
+                                    modifier = Modifier
+                                        .width(100.dp)
+                                        .height(26.dp)
+                                )
+
+                                Spacer(modifier = Modifier.width(4.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable {
+                                            if (isHighlighter) {
+                                                canvasState.highlighterWidth = (canvasState.highlighterWidth + 2f).coerceIn(10f, 55f)
+                                            } else {
+                                                canvasState.strokeWidth = (canvasState.strokeWidth + 1f).coerceIn(1f, 25f)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("+", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                }
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                Text(
+                                    text = "${currentWidth.toInt()}px",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            DividerPill()
+
+                            // Quick Palette Colors right next to Thickness
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CleanPaletteColors.forEach { col ->
+                                    val isSelected = canvasState.activeColor == col
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(col)
+                                            .clickable { canvasState.activeColor = col }
+                                            .then(
+                                                if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                                else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                            )
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { showColorPicker = true },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Palette,
+                                        contentDescription = "Renk Paleti",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -860,7 +1253,7 @@ fun NoteEditorScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 16.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = PillShape,
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 6.dp,
                     tonalElevation = 4.dp
@@ -891,7 +1284,7 @@ fun NoteEditorScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(14.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(PillShape)
                         .background(Color.Black.copy(alpha = 0.65f))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
@@ -910,7 +1303,7 @@ fun NoteEditorScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 80.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                     shadowElevation = 8.dp,
@@ -979,7 +1372,7 @@ fun NoteEditorScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 18.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = PillShape,
                 color = MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 shadowElevation = 4.dp,
@@ -1115,19 +1508,19 @@ private fun ToolButton(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(PillShape)
             .background(
-                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                if (isSelected) MaterialTheme.colorScheme.primary
                 else Color.Transparent
             )
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(17.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
@@ -1135,7 +1528,124 @@ private fun ToolButton(
             text = label,
             fontSize = 11.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun EraserToolButton(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(PillShape)
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primary
+                else Color.Transparent
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Custom Paint-style Two-Tone Eraser Icon
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(18.dp)) {
+            val w = size.width
+            val h = size.height
+            with(drawContext.canvas) {
+                save()
+                val pivotX = w / 2f
+                val pivotY = h / 2f
+                translate(pivotX, pivotY)
+                rotate(-32f)
+                val bodyW = w * 0.86f
+                val bodyH = h * 0.48f
+                val left = -bodyW / 2f
+                val top = -bodyH / 2f
+                val corner = androidx.compose.ui.geometry.CornerRadius(2.5f, 2.5f)
+
+                // Pink rubber base
+                drawRoundRect(
+                    color = Color(0xFFFB7185),
+                    topLeft = androidx.compose.ui.geometry.Offset(left, top),
+                    size = androidx.compose.ui.geometry.Size(bodyW, bodyH),
+                    cornerRadius = corner
+                )
+                // Blue/white sleeve on right half
+                drawRoundRect(
+                    color = Color(0xFF3B82F6),
+                    topLeft = androidx.compose.ui.geometry.Offset(left + bodyW * 0.46f, top),
+                    size = androidx.compose.ui.geometry.Size(bodyW * 0.54f, bodyH),
+                    cornerRadius = corner
+                )
+                // Border
+                drawRoundRect(
+                    color = Color(0xFF0F172A),
+                    topLeft = androidx.compose.ui.geometry.Offset(left, top),
+                    size = androidx.compose.ui.geometry.Size(bodyW, bodyH),
+                    cornerRadius = corner,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6f)
+                )
+                restore()
+            }
+        }
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ModeTogglePill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    isEnabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(PillShape)
+            .background(
+                if (isEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+            )
+            .border(
+                width = if (isEnabled) 1.5.dp else 1.dp,
+                color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                shape = PillShape
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (isEnabled) FontWeight.Bold else FontWeight.Medium,
+            color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isEnabled) Color(0xFF10B981)
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                )
         )
     }
 }

@@ -128,3 +128,25 @@ CREATE POLICY "Tablet users can delete own files" ON storage.objects
         bucket_id = 'notsen_tablet_files'
         AND (storage.foldername(name))[1] = auth.uid()::text
     );
+
+-- 7. KULLANICI HESABINI VE VERİLERİNİ KALICI SİLME FONKSİYONU (Mağaza Politikası Uyumu)
+CREATE OR REPLACE FUNCTION public.delete_user_account()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Not authenticated';
+    END IF;
+    DELETE FROM public.notsen_tablet_annotations WHERE user_id = auth.uid();
+    DELETE FROM public.notsen_tablet_docs WHERE user_id = auth.uid();
+    DELETE FROM public.notsen_tablet_folders WHERE user_id = auth.uid();
+    DELETE FROM auth.users WHERE id = auth.uid();
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_user_account() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.delete_user_account() TO authenticated;
+

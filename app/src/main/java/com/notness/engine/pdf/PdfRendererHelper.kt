@@ -50,7 +50,15 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
         }
 
         // 2. Fallback to PDFBox-Android (handles Owner-Password protected PDFs, damaged XRef tables, PDF 2.0 streams)
-        try {
+        if (!ensurePdfBoxFallbackLoaded()) {
+            throw IllegalArgumentException("PDF açılamadı veya içerik okunamadı.")
+        }
+    }
+
+    private fun ensurePdfBoxFallbackLoaded(): Boolean {
+        if (pdfBoxDoc != null && pdfBoxRenderer != null) return true
+        if (!pdfFile.exists() || pdfFile.length() == 0L) return false
+        return try {
             ensurePdfBoxInitialized()
             val doc = PDDocument.load(pdfFile, "", MemoryUsageSetting.setupMixed(16L * 1024L * 1024L))
             if (doc.isEncrypted) {
@@ -59,14 +67,16 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
             if (doc.numberOfPages > 0) {
                 pdfBoxDoc = doc
                 pdfBoxRenderer = PdfBoxRenderer(doc)
+                true
             } else {
                 doc.close()
+                false
             }
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             try { pdfBoxDoc?.close() } catch (_: Exception) {}
             pdfBoxDoc = null
             pdfBoxRenderer = null
-            throw e
+            false
         }
     }
 
@@ -106,8 +116,38 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
         }
     }
 
+    private fun renderWithPdfBoxLocked(pageIndex: Int, targetWidth: Int): Bitmap? {
+        if (!ensurePdfBoxFallbackLoaded()) return null
+        val boxDoc = pdfBoxDoc ?: return null
+        val boxRenderer = pdfBoxRenderer ?: return null
+        if (pageIndex !in 0 until boxDoc.numberOfPages) return null
+        return try {
+            val pdPage = boxDoc.getPage(pageIndex)
+            val cropBox = pdPage.cropBox ?: pdPage.mediaBox
+            val rotation = pdPage.rotation
+            val effectiveWidthPt = if (rotation == 90 || rotation == 270) {
+                cropBox.height
+            } else {
+                cropBox.width
+            }.coerceAtLeast(72f)
+            val scale = (targetWidth.toFloat() / effectiveWidthPt).coerceIn(0.8f, 3.2f)
+            boxRenderer.renderImage(pageIndex, scale)
+        } catch (_: OutOfMemoryError) {
+            System.gc()
+            try {
+                boxRenderer.renderImage(pageIndex, 1.0f)
+            } catch (_: Throwable) {
+                null
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     suspend fun renderPage(pageIndex: Int, targetWidth: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
         synchronized(lock) {
+            var nativeWhiteBitmap: Bitmap? = null
             val r = renderer
             if (r != null && pageIndex in 0 until r.pageCount) {
                 var page: PdfRenderer.Page? = null
@@ -139,10 +179,25 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
                         )
                     }
 
-                    val canvas = android.graphics.Canvas(bitmap)
-                    canvas.drawColor(Color.WHITE)
+                    bitmap.eraseColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    return@withContext bitmap
+
+                    if (isBitmapCompletelyWhite(bitmap)) {
+                        // Retry with RENDER_MODE_FOR_PRINT & explicit scale matrix (renders print-only stamps/annotations)
+                        bitmap.eraseColor(Color.WHITE)
+                        val matrix = android.graphics.Matrix().apply {
+                            postScale(
+                                bitmap.width.toFloat() / originalWidth.toFloat(),
+                                bitmap.height.toFloat() / originalHeight.toFloat()
+                            )
+                        }
+                        page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    }
+
+                    if (!isBitmapCompletelyWhite(bitmap)) {
+                        return@withContext bitmap
+                    }
+                    nativeWhiteBitmap = bitmap
                 } catch (e: Exception) {
                     e.printStackTrace()
                 } finally {
@@ -150,33 +205,25 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
                 }
             }
 
-            val boxDoc = pdfBoxDoc
-            val boxRenderer = pdfBoxRenderer
-            if (boxDoc != null && boxRenderer != null && pageIndex in 0 until boxDoc.numberOfPages) {
-                return@withContext try {
-                    val pdPage = boxDoc.getPage(pageIndex)
-                    val cropBox = pdPage.cropBox ?: pdPage.mediaBox
-                    val pageWidthPt = cropBox.width.coerceAtLeast(72f)
-                    val scale = (targetWidth.toFloat() / pageWidthPt).coerceIn(0.8f, 3.0f)
-                    boxRenderer.renderImage(pageIndex, scale)
-                } catch (_: OutOfMemoryError) {
-                    System.gc()
-                    try {
-                        boxRenderer.renderImage(pageIndex, 1.0f)
-                    } catch (_: Throwable) {
-                        null
-                    }
-                } catch (e: Throwable) {
-                    e.printStackTrace()
-                    null
+            // Fallback to PDFBox-Android if native renderer failed or produced an all-white page
+            val fallbackBmp = renderWithPdfBoxLocked(pageIndex, targetWidth)
+            if (fallbackBmp != null) {
+                if (nativeWhiteBitmap != null && !isBitmapCompletelyWhite(fallbackBmp)) {
+                    nativeWhiteBitmap.recycle()
+                    return@withContext fallbackBmp
+                } else if (nativeWhiteBitmap == null) {
+                    return@withContext fallbackBmp
+                } else {
+                    fallbackBmp.recycle()
                 }
             }
-            null
+            nativeWhiteBitmap
         }
     }
 
     suspend fun renderThumbnail(maxDimension: Int = 400): Bitmap? = withContext(Dispatchers.IO) {
         synchronized(lock) {
+            var nativeWhiteThumb: Bitmap? = null
             val r = renderer
             if (r != null && r.pageCount > 0) {
                 var page: PdfRenderer.Page? = null
@@ -189,10 +236,16 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
                     val th = (h * scale).toInt().coerceAtLeast(100)
 
                     val bitmap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
-                    val canvas = android.graphics.Canvas(bitmap)
-                    canvas.drawColor(Color.WHITE)
+                    bitmap.eraseColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    return@withContext bitmap
+                    if (isBitmapCompletelyWhite(bitmap)) {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    }
+                    if (!isBitmapCompletelyWhite(bitmap)) {
+                        return@withContext bitmap
+                    }
+                    nativeWhiteThumb = bitmap
                 } catch (e: Exception) {
                     e.printStackTrace()
                 } finally {
@@ -200,20 +253,18 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
                 }
             }
 
-            val boxDoc = pdfBoxDoc
-            val boxRenderer = pdfBoxRenderer
-            if (boxDoc != null && boxRenderer != null && boxDoc.numberOfPages > 0) {
-                return@withContext try {
-                    val pdPage = boxDoc.getPage(0)
-                    val cropBox = pdPage.cropBox ?: pdPage.mediaBox
-                    val maxPt = maxOf(cropBox.width, cropBox.height).coerceAtLeast(72f)
-                    val scale = (maxDimension.toFloat() / maxPt).coerceIn(0.25f, 1.2f)
-                    boxRenderer.renderImage(0, scale)
-                } catch (_: Throwable) {
-                    null
+            val fallbackThumb = renderWithPdfBoxLocked(0, maxDimension)
+            if (fallbackThumb != null) {
+                if (nativeWhiteThumb != null && !isBitmapCompletelyWhite(fallbackThumb)) {
+                    nativeWhiteThumb.recycle()
+                    return@withContext fallbackThumb
+                } else if (nativeWhiteThumb == null) {
+                    return@withContext fallbackThumb
+                } else {
+                    fallbackThumb.recycle()
                 }
             }
-            null
+            nativeWhiteThumb
         }
     }
 
@@ -238,6 +289,33 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
             } catch (_: Throwable) {}
         }
 
+        fun isBitmapCompletelyWhite(bitmap: Bitmap): Boolean {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0) return true
+            val stepX = (w / 48).coerceAtLeast(1)
+            val stepY = (h / 64).coerceAtLeast(1)
+            var y = stepY / 2
+            while (y < h) {
+                var x = stepX / 2
+                while (x < w) {
+                    val pixel = bitmap.getPixel(x, y)
+                    val a = (pixel ushr 24) and 0xFF
+                    if (a > 16) {
+                        val r = (pixel shr 16) and 0xFF
+                        val g = (pixel shr 8) and 0xFF
+                        val b = pixel and 0xFF
+                        if (r < 250 || g < 250 || b < 250) {
+                            return false
+                        }
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            return true
+        }
+
         fun canOpenWithNativePdfRenderer(file: File): Boolean {
             if (!file.exists() || file.length() < 8L) return false
             var pfd: ParcelFileDescriptor? = null
@@ -245,7 +323,40 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
             return try {
                 pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 r = PdfRenderer(pfd)
-                r.pageCount > 0
+                val count = r.pageCount
+                if (count <= 0) return false
+
+                // Verify that native PdfRenderer can actually open and render non-blank content on page 0 (or page 1)
+                val pagesToProbe = minOf(count, 2)
+                var anyNonBlank = false
+                for (i in 0 until pagesToProbe) {
+                    val page = r.openPage(i)
+                    try {
+                        val w = page.width.coerceAtLeast(1)
+                        val h = page.height.coerceAtLeast(1)
+                        val scale = 240f / maxOf(w, h).toFloat()
+                        val bmpW = (w * scale).toInt().coerceIn(64, 360)
+                        val bmpH = (h * scale).toInt().coerceIn(64, 360)
+                        val testBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                        try {
+                            testBmp.eraseColor(Color.WHITE)
+                            page.render(testBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            if (isBitmapCompletelyWhite(testBmp)) {
+                                testBmp.eraseColor(Color.WHITE)
+                                page.render(testBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            }
+                            if (!isBitmapCompletelyWhite(testBmp)) {
+                                anyNonBlank = true
+                                break
+                            }
+                        } finally {
+                            testBmp.recycle()
+                        }
+                    } finally {
+                        try { page.close() } catch (_: Exception) {}
+                    }
+                }
+                anyNonBlank
             } catch (_: Throwable) {
                 false
             } finally {
@@ -255,28 +366,34 @@ class PdfRendererHelper(private val pdfFile: File) : AutoCloseable {
         }
 
         /**
-         * If Android's strict native PdfRenderer cannot open [sourcePdf] directly
+         * If Android's strict native PdfRenderer cannot open or render [sourcePdf] directly
          * (e.g., due to Owner-Password protection, missing %%EOF trailer, or broken XRef table),
          * unlocks and repairs it into [repairedOutFile] using PDFBox-Android.
          */
         fun repairOrUnlockPdf(sourcePdf: File, repairedOutFile: File): Boolean {
-            ensurePdfBoxInitialized()
+            if (canOpenWithNativePdfRenderer(sourcePdf)) {
+                return false // Already valid and renders non-blank pages with native PdfRenderer
+            }
 
-            // First ensure %%EOF trailer exists at the end if file was slightly truncated during download
+            // Ensure %%EOF trailer exists at the end if file was slightly truncated during download
             ensureEofTrailerIfMissing(sourcePdf)
             if (canOpenWithNativePdfRenderer(sourcePdf)) {
-                return false // Already valid for native PdfRenderer after trailer check
+                return false // Valid after %%EOF trailer fix
             }
+
+            ensurePdfBoxInitialized()
 
             var doc: PDDocument? = null
             return try {
                 doc = PDDocument.load(sourcePdf, "", MemoryUsageSetting.setupMixed(16L * 1024L * 1024L))
                 if (doc.numberOfPages <= 0) return false
-                if (doc.isEncrypted) {
+                val wasEncrypted = doc.isEncrypted
+                if (wasEncrypted) {
                     doc.isAllSecurityToBeRemoved = true
                 }
                 doc.save(repairedOutFile)
-                repairedOutFile.exists() && repairedOutFile.length() > 0L
+                repairedOutFile.exists() && repairedOutFile.length() > 0L &&
+                    (wasEncrypted || canOpenWithNativePdfRenderer(repairedOutFile))
             } catch (_: Throwable) {
                 false
             } finally {

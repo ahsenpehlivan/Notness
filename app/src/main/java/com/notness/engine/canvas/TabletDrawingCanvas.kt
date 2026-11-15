@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -29,15 +31,20 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.notness.data.model.DrawingStroke
+import com.notness.data.model.EraserMode
 import com.notness.data.model.PageTemplate
 import com.notness.data.model.StrokePoint
 import com.notness.data.model.ToolType
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class PageBounds(
     val pageIndex: Int,
@@ -73,17 +80,19 @@ fun TabletDrawingCanvas(
     var lastLassoDragX by remember { mutableFloatStateOf(0f) }
     var lastLassoDragY by remember { mutableFloatStateOf(0f) }
 
-    // Precalculate vertical positions of each page in continuous scroll mode
-    val pageBoundsList = remember(totalPages, paperWidth, paperHeight, pageAspectRatios, pageSpacing) {
-        val list = mutableListOf<PageBounds>()
-        var currentY = 24f // Initial top margin
-        for (i in 0 until totalPages.coerceAtLeast(1)) {
-            val ratio = pageAspectRatios[i] ?: (paperHeight / paperWidth)
-            val h = paperWidth * ratio
-            list.add(PageBounds(i, currentY, h))
-            currentY += h + pageSpacing
+    // Precalculate vertical positions of each page in continuous scroll mode (reacts to SnapshotStateMap updates)
+    val pageBoundsList by remember(totalPages, paperWidth, paperHeight, pageSpacing) {
+        derivedStateOf {
+            val list = ArrayList<PageBounds>(totalPages.coerceAtLeast(1))
+            var currentY = 24f // Initial top margin
+            for (i in 0 until totalPages.coerceAtLeast(1)) {
+                val ratio = pageAspectRatios[i] ?: (paperHeight / paperWidth)
+                val h = paperWidth * ratio
+                list.add(PageBounds(i, currentY, h))
+                currentY += h + pageSpacing
+            }
+            list
         }
-        list
     }
 
     fun findPageIndex(docY: Float): Int {
@@ -130,6 +139,7 @@ fun TabletDrawingCanvas(
                             prevFocusY = focusY
                             prevSpan = span
                             state.currentStroke = null
+                            state.clearEraserCursor()
                         }
                         MotionEvent.ACTION_MOVE -> {
                             if (prevSpan > 10f && span > 10f) {
@@ -232,6 +242,7 @@ fun TabletDrawingCanvas(
                 when (motionEvent.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         if (state.activeTool == ToolType.LASSO) {
+                            state.clearEraserCursor()
                             val bounds = state.selectionBounds
                             if (bounds != null && bounds.contains(Offset(localX, localY))) {
                                 state.isDraggingSelection = true
@@ -242,8 +253,10 @@ fun TabletDrawingCanvas(
                                 state.startStroke(targetPageIndex, localPoint)
                             }
                         } else if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
+                            state.updateEraserCursor(Offset(screenX, screenY), isPressed = true)
                             state.startEraserGesture(targetPageIndex, localPoint)
                         } else {
+                            state.clearEraserCursor()
                             state.startStroke(targetPageIndex, localPoint)
                         }
                     }
@@ -255,6 +268,7 @@ fun TabletDrawingCanvas(
                             lastLassoDragX = localX
                             lastLassoDragY = localY
                         } else if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
+                            state.updateEraserCursor(Offset(screenX, screenY), isPressed = true)
                             state.eraseAt(targetPageIndex, localPoint)
                         } else {
                             val activePage = state.activeStrokePageIndex
@@ -266,11 +280,22 @@ fun TabletDrawingCanvas(
                             state.appendPoint(StrokePoint(docX, docY - activeTop, pressure))
                         }
                     }
+                    MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
+                        if (state.activeTool == ToolType.ERASER || isEraserHardware) {
+                            state.updateEraserCursor(Offset(screenX, screenY), isPressed = false)
+                        } else if (state.eraserScreenPosition != null) {
+                            state.clearEraserCursor()
+                        }
+                    }
+                    MotionEvent.ACTION_HOVER_EXIT -> {
+                        state.clearEraserCursor()
+                    }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (state.activeTool == ToolType.LASSO && state.isDraggingSelection) {
                             state.isDraggingSelection = false
                             onStrokeFinished?.invoke(state.selectionPageIndex)
                         } else if ((state.activeTool == ToolType.ERASER || isEraserHardware)) {
+                            state.clearEraserCursor()
                             val modifiedPage = state.endEraserGesture()
                             if (modifiedPage != null) {
                                 onStrokeFinished?.invoke(modifiedPage)
@@ -333,7 +358,11 @@ fun TabletDrawingCanvas(
                                 val imageBitmap = bmp.asImageBitmap()
                                 drawImage(
                                     image = imageBitmap,
-                                    topLeft = Offset(0f, pageTop)
+                                    dstOffset = IntOffset(0, pageTop.roundToInt()),
+                                    dstSize = IntSize(
+                                        paperWidth.roundToInt().coerceAtLeast(1),
+                                        pageH.roundToInt().coerceAtLeast(1)
+                                    )
                                 )
                             } else {
                                 translate(left = 0f, top = pageTop) {
@@ -386,17 +415,19 @@ fun TabletDrawingCanvas(
                     } else {
                         // Single-page mode
                         val currentIdx = state.activeStrokePageIndex
+                        val singleRatio = pageAspectRatios[currentIdx] ?: (paperHeight / paperWidth)
+                        val singlePageH = paperWidth * singleRatio
                         val bmp = backgroundBitmap ?: pageBitmaps[currentIdx]
 
                         drawRect(
                             color = Color.White,
                             topLeft = Offset.Zero,
-                            size = Size(paperWidth, paperHeight)
+                            size = Size(paperWidth, singlePageH)
                         )
                         drawRect(
                             color = Color(0xFFCBD5E1),
                             topLeft = Offset.Zero,
-                            size = Size(paperWidth, paperHeight),
+                            size = Size(paperWidth, singlePageH),
                             style = Stroke(2f)
                         )
 
@@ -404,14 +435,18 @@ fun TabletDrawingCanvas(
                             val imageBitmap = bmp.asImageBitmap()
                             drawImage(
                                 image = imageBitmap,
-                                topLeft = Offset.Zero
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(
+                                    paperWidth.roundToInt().coerceAtLeast(1),
+                                    singlePageH.roundToInt().coerceAtLeast(1)
+                                )
                             )
                         } else {
                             PaperBackgroundDrawer.drawTemplate(
                                 drawScope = this,
                                 template = template,
                                 width = paperWidth,
-                                height = paperHeight
+                                height = singlePageH
                             )
                         }
 
@@ -448,7 +483,194 @@ fun TabletDrawingCanvas(
                     }
                 }
             }
+
+            // Live Paint-Style Eraser Cursor & Classic Eraser Icon Overlay (drawn in screen space)
+            state.eraserScreenPosition?.let { screenPos ->
+                val radiusPx = (state.eraserRadiusInDoc * state.zoom).coerceIn(10f, 120f)
+                drawPaintEraserCursor(
+                    drawScope = this,
+                    screenPos = screenPos,
+                    trail = state.eraserTrail,
+                    radiusPx = radiusPx,
+                    eraserMode = state.eraserMode,
+                    isPressed = state.isErasing
+                )
+            }
         }
+    }
+}
+
+private fun drawPaintEraserCursor(
+    drawScope: DrawScope,
+    screenPos: Offset,
+    trail: List<Offset>,
+    radiusPx: Float,
+    eraserMode: EraserMode,
+    isPressed: Boolean
+) {
+    // 1. Subtle Paint-style motion trail when actively dragging the eraser
+    if (isPressed && trail.size > 1) {
+        val count = trail.size
+        for (i in 0 until count - 1) {
+            val pt = trail[i]
+            val progress = (i + 1).toFloat() / count.toFloat()
+            val trailAlpha = progress * 0.28f
+            val trailRadius = radiusPx * (0.45f + 0.45f * progress)
+            if (eraserMode == EraserMode.PRECISION) {
+                val side = trailRadius * 1.75f
+                drawScope.drawRoundRect(
+                    color = Color.White.copy(alpha = trailAlpha * 1.4f),
+                    topLeft = Offset(pt.x - side / 2f, pt.y - side / 2f),
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(4f, 4f)
+                )
+                drawScope.drawRoundRect(
+                    color = Color(0xFFFB7185).copy(alpha = trailAlpha),
+                    topLeft = Offset(pt.x - side / 2f, pt.y - side / 2f),
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(4f, 4f),
+                    style = Stroke(width = 1.2f)
+                )
+            } else {
+                drawScope.drawCircle(
+                    color = Color(0xFFFB7185).copy(alpha = trailAlpha),
+                    radius = trailRadius,
+                    center = pt
+                )
+            }
+        }
+    }
+
+    // 2. Active Eraser Hit-Zone (Paint-style white square/circle with high-contrast border)
+    if (eraserMode == EraserMode.PRECISION) {
+        // Paint-style square/rounded-box eraser zone + exact radius circle
+        val boxSide = (radiusPx * 1.85f).coerceAtLeast(18f)
+        val halfSide = boxSide / 2f
+        val topLeft = Offset(screenPos.x - halfSide, screenPos.y - halfSide)
+        val boxSize = Size(boxSide, boxSide)
+
+        // Translucent white Paint-style eraser square fill
+        drawScope.drawRoundRect(
+            color = Color.White.copy(alpha = if (isPressed) 0.85f else 0.65f),
+            topLeft = topLeft,
+            size = boxSize,
+            cornerRadius = CornerRadius(5f, 5f)
+        )
+        // Outer dark border (like MS Paint eraser box)
+        drawScope.drawRoundRect(
+            color = Color(0xFF0F172A),
+            topLeft = topLeft,
+            size = boxSize,
+            cornerRadius = CornerRadius(5f, 5f),
+            style = Stroke(width = 2.2f)
+        )
+        // Inner pink/coral accent border
+        if (boxSide > 12f) {
+            drawScope.drawRoundRect(
+                color = Color(0xFFFB7185),
+                topLeft = Offset(topLeft.x + 2f, topLeft.y + 2f),
+                size = Size(boxSide - 4f, boxSide - 4f),
+                cornerRadius = CornerRadius(3.5f, 3.5f),
+                style = Stroke(width = 1.4f)
+            )
+        }
+    } else {
+        // Stroke Eraser Mode: Circle hit-zone with dashed outer ring
+        drawScope.drawCircle(
+            color = Color.White.copy(alpha = if (isPressed) 0.78f else 0.55f),
+            radius = radiusPx,
+            center = screenPos
+        )
+        drawScope.drawCircle(
+            color = Color(0xFF0F172A),
+            radius = radiusPx,
+            center = screenPos,
+            style = Stroke(width = 2f)
+        )
+        drawScope.drawCircle(
+            color = Color(0xFFE63946),
+            radius = (radiusPx - 2.5f).coerceAtLeast(4f),
+            center = screenPos,
+            style = Stroke(
+                width = 1.8f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+            )
+        )
+    }
+
+    // 3. Classic Angled Two-Tone Rubber Eraser Icon (Silgi İkonu) right at the cursor tip
+    // Tilted at -38 degrees so its pink rubber tip touches the active erase area while the body stays clear of the finger
+    val iconScale = (radiusPx / 26f).coerceIn(0.85f, 1.45f)
+    val bodyLength = 42f * iconScale
+    val bodyHeight = 22f * iconScale
+    val tipLength = bodyLength * 0.44f
+    val corner = 5f * iconScale
+    val tipOffsetX = 4f * iconScale
+
+    drawScope.withTransform({
+        translate(left = screenPos.x, top = screenPos.y)
+        rotate(degrees = -38f, pivot = Offset.Zero)
+    }) {
+        val topY = -bodyHeight / 2f
+
+        // Soft Drop Shadow
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.24f),
+            topLeft = Offset(tipOffsetX + 2f, topY + 3.5f),
+            size = Size(bodyLength, bodyHeight),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+
+        // Full Eraser Base (Pink/Coral Rubber)
+        drawRoundRect(
+            color = Color(0xFFFB7185),
+            topLeft = Offset(tipOffsetX, topY),
+            size = Size(bodyLength, bodyHeight),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+
+        // Top Highlight on Pink Rubber Tip
+        drawRoundRect(
+            color = Color(0xFFFDA4AF),
+            topLeft = Offset(tipOffsetX + 2f, topY + 2.5f),
+            size = Size(tipLength - 3f, bodyHeight * 0.28f),
+            cornerRadius = CornerRadius(corner * 0.5f, corner * 0.5f)
+        )
+
+        // White & Blue Cardboard Sleeve (Upper-Right Half of Eraser)
+        val sleeveStartX = tipOffsetX + tipLength
+        val sleeveWidth = bodyLength - tipLength
+        drawRoundRect(
+            color = Color(0xFFF8FAFC),
+            topLeft = Offset(sleeveStartX, topY),
+            size = Size(sleeveWidth, bodyHeight),
+            cornerRadius = CornerRadius(corner * 0.8f, corner * 0.8f)
+        )
+
+        // Classic Blue Accent Band on the Sleeve
+        val bandWidth = sleeveWidth * 0.48f
+        drawRect(
+            color = Color(0xFF3B82F6),
+            topLeft = Offset(sleeveStartX + (sleeveWidth - bandWidth) * 0.45f, topY + 1.5f),
+            size = Size(bandWidth, bodyHeight - 3f)
+        )
+
+        // Dividing Seam Line between Pink Rubber Tip and Sleeve
+        drawLine(
+            color = Color(0xFF1E293B),
+            start = Offset(sleeveStartX, topY),
+            end = Offset(sleeveStartX, topY + bodyHeight),
+            strokeWidth = 2f
+        )
+
+        // Crisp Dark Outer Border around the whole Eraser Icon
+        drawRoundRect(
+            color = Color(0xFF0F172A),
+            topLeft = Offset(tipOffsetX, topY),
+            size = Size(bodyLength, bodyHeight),
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = 2.2f)
+        )
     }
 }
 

@@ -20,15 +20,15 @@ enum class NotnessThemeId(
     CHARCOAL(
         label = "Charcoal",
         isDark = true,
-        bgPrimary = Color(0xFF141111),      // Derin sıcak kömür
-        bgSecondary = Color(0xFF1E1818),    // Kart ve sidebar arka planı
-        bgTertiary = Color(0xFF282020),     // Kart içi öğeler, inputlar
-        textPrimary = Color(0xFFF9F6F6),    // Yüksek kontrastlı parlak beyaz
-        textSecondary = Color(0xFFD6C7C7),  // Kolay okunan yumuşak gri-bej
-        textMuted = Color(0xFF9E8A8A),      // İkincil etiketler
-        accentPrimary = Color(0xFFE63946),  // Notness Mercan Kırmızısı
-        accentHover = Color(0xFFFF5260),
-        glassBorder = Color(0x2EFFFFFF)
+        bgPrimary = Color(0xFF181414),      // notsen.com --bg (sıcak kömür)
+        bgSecondary = Color(0xFF211B1B),    // --surface
+        bgTertiary = Color(0xFF2A2222),     // --surface-2
+        textPrimary = Color(0xFFF7F2F0),    // --text
+        textSecondary = Color(0xFFD3C5C2),  // --text-2
+        textMuted = Color(0xFFA89794),      // --muted
+        accentPrimary = Color(0xFF4361EE),  // Notness mavisi (--notness)
+        accentHover = Color(0xFF9AABFF),    // --notness-ink
+        glassBorder = Color(0x1AFFECE6)     // --line
     ),
     MIDNIGHT(
         label = "Midnight",
@@ -39,8 +39,8 @@ enum class NotnessThemeId(
         textPrimary = Color(0xFFF0F6FC),
         textSecondary = Color(0xFFC9D1D9),
         textMuted = Color(0xFF8B949E),
-        accentPrimary = Color(0xFFE63946),
-        accentHover = Color(0xFFFF5260),
+        accentPrimary = Color(0xFF4361EE),
+        accentHover = Color(0xFF9AABFF),
         glassBorder = Color(0x26FFFFFF)
     ),
     CREAM_SLATE(
@@ -52,8 +52,8 @@ enum class NotnessThemeId(
         textPrimary = Color(0xFF0F172A),
         textSecondary = Color(0xFF334155),
         textMuted = Color(0xFF64748B),
-        accentPrimary = Color(0xFFE63946),
-        accentHover = Color(0xFFC1121F),
+        accentPrimary = Color(0xFF4361EE),
+        accentHover = Color(0xFF3651D6),
         glassBorder = Color(0x1F000000)
     ),
     NORDIC(
@@ -72,9 +72,10 @@ enum class NotnessThemeId(
 }
 
 // Global Brand Constants matching Notness Design System
-val NotnessAccent = Color(0xFFE63946)
-val NotnessAccentHover = Color(0xFFFF5260)
-val NotnessAccentMuted = Color(0x33E63946)
+val NotnessAccent = Color(0xFF4361EE)
+val NotnessAccentHover = Color(0xFF3651D6)
+val NotnessAccentMuted = Color(0x334361EE)
+val NotnessInk = Color(0xFF9AABFF)
 
 // Default Charcoal theme values
 val NotnessCharcoalBg = Color(0xFF141111)

@@ -23,11 +23,24 @@ import kotlin.math.min
 sealed class CanvasAction {
     data class AddStroke(val pageIndex: Int, val stroke: DrawingStroke) : CanvasAction()
     data class RemoveStrokes(val pageIndex: Int, val removed: List<DrawingStroke>) : CanvasAction()
+    data class ReplacePageStrokes(
+        val pageIndex: Int,
+        val previousStrokes: List<DrawingStroke>,
+        val newStrokes: List<DrawingStroke>
+    ) : CanvasAction()
     data class ClearAll(val pageIndex: Int, val cleared: List<DrawingStroke>) : CanvasAction()
 }
 
 class CanvasState(
-    initialStrokes: List<DrawingStroke> = emptyList()
+    initialStrokes: List<DrawingStroke> = emptyList(),
+    initialStylusOnlyMode: Boolean = false,
+    initialAutoShapeEnabled: Boolean = false,
+    initialContinuousMode: Boolean = true,
+    initialEraserMode: EraserMode = EraserMode.PRECISION,
+    initialStrokeWidth: Float = 3.5f,
+    initialHighlighterWidth: Float = 24f,
+    initialEraserWidth: Float = 24f,
+    initialActiveColor: Color = Color(0xFF0F172A)
 ) {
     // Stores strokes per page (0-indexed). Never pre-populate empty Page 0 before disk load!
     val pageStrokesMap = mutableStateMapOf<Int, List<DrawingStroke>>().apply {
@@ -63,19 +76,71 @@ class CanvasState(
 
     var activeTool by mutableStateOf(ToolType.PEN)
     var isHandToolActive by mutableStateOf(false) // Pan/scroll with 1 finger
-    var isContinuousMode by mutableStateOf(true) // Continuous scroll mode
-    var isAutoShapeEnabled by mutableStateOf(true) // Smart shape recognition
+    var isContinuousMode by mutableStateOf(initialContinuousMode) // Continuous scroll mode
+    var isAutoShapeEnabled by mutableStateOf(initialAutoShapeEnabled) // Smart shape recognition
 
-    var activeColor by mutableStateOf(Color(0xFF0F172A)) // Slate 900
-    var strokeWidth by mutableStateOf(3.5f)
-    var highlighterWidth by mutableStateOf(24f)
-    var eraserWidth by mutableStateOf(20f)
-    var eraserMode by mutableStateOf(EraserMode.STROKE)
+    var activeColor by mutableStateOf(initialActiveColor) // Slate 900
+    var strokeWidth by mutableStateOf(initialStrokeWidth)
+    var highlighterWidth by mutableStateOf(initialHighlighterWidth)
+    var eraserWidth by mutableStateOf(initialEraserWidth)
+    var eraserMode by mutableStateOf(initialEraserMode)
 
-    var stylusOnlyMode by mutableStateOf(true)
+    var stylusOnlyMode by mutableStateOf(initialStylusOnlyMode)
 
     var zoom by mutableFloatStateOf(1.0f)
     var panOffset by mutableStateOf(Offset.Zero)
+
+    // Live Eraser Cursor & Trail State (for Paint-like visual eraser icon on canvas)
+    var isErasing by mutableStateOf(false)
+    var eraserScreenPosition by mutableStateOf<Offset?>(null)
+    val eraserTrail = mutableStateListOf<Offset>()
+
+    val eraserRadiusInDoc: Float
+        get() = if (eraserMode == EraserMode.STROKE) {
+            (eraserWidth * 1.15f).coerceAtLeast(18f)
+        } else {
+            (eraserWidth * 0.9f).coerceAtLeast(10f)
+        }
+
+    val activeToolWidth: Float
+        get() = when (activeTool) {
+            ToolType.HIGHLIGHTER -> highlighterWidth
+            ToolType.ERASER -> eraserWidth
+            else -> strokeWidth
+        }
+
+    fun updateActiveToolWidth(newWidth: Float) {
+        when (activeTool) {
+            ToolType.HIGHLIGHTER -> highlighterWidth = newWidth.coerceIn(10f, 60f)
+            ToolType.ERASER -> eraserWidth = newWidth.coerceIn(8f, 80f)
+            else -> strokeWidth = newWidth.coerceIn(1f, 30f)
+        }
+    }
+
+    fun updateEraserCursor(screenPos: Offset, isPressed: Boolean) {
+        eraserScreenPosition = screenPos
+        isErasing = isPressed
+        if (isPressed) {
+            if (eraserTrail.isEmpty() || hypot(
+                    screenPos.x - eraserTrail.last().x,
+                    screenPos.y - eraserTrail.last().y
+                ) >= 4f
+            ) {
+                if (eraserTrail.size >= 10) {
+                    eraserTrail.removeAt(0)
+                }
+                eraserTrail.add(screenPos)
+            }
+        } else {
+            eraserTrail.clear()
+        }
+    }
+
+    fun clearEraserCursor() {
+        isErasing = false
+        eraserScreenPosition = null
+        eraserTrail.clear()
+    }
 
     // Lasso Selection State
     val selectedStrokes = mutableStateListOf<DrawingStroke>()
@@ -86,7 +151,8 @@ class CanvasState(
     private val undoStack = mutableListOf<CanvasAction>()
     private val redoStack = mutableListOf<CanvasAction>()
 
-    private val erasedInCurrentGesture = mutableListOf<DrawingStroke>()
+    private var eraserInitialPageStrokes: List<DrawingStroke> = emptyList()
+    private var eraserModifiedCurrentGesture: Boolean = false
     private var activeEraserPageIndex: Int = 0
 
     var undoVersion by mutableIntStateOf(0)
@@ -125,7 +191,9 @@ class CanvasState(
         pageStrokesMap[activeStrokePageIndex] = newStrokes
         undoStack.clear()
         redoStack.clear()
-        erasedInCurrentGesture.clear()
+        eraserInitialPageStrokes = emptyList()
+        eraserModifiedCurrentGesture = false
+        clearEraserCursor()
         currentStroke = null
         clearSelection()
         notifyHistoryChanged()
@@ -430,7 +498,8 @@ class CanvasState(
     // --- Eraser Gestures ---
     fun startEraserGesture(pageIndex: Int, point: StrokePoint) {
         activeEraserPageIndex = pageIndex
-        erasedInCurrentGesture.clear()
+        eraserInitialPageStrokes = (pageStrokesMap[pageIndex] ?: emptyList()).toList()
+        eraserModifiedCurrentGesture = false
         eraseAt(pageIndex, point)
     }
 
@@ -438,45 +507,174 @@ class CanvasState(
         startEraserGesture(activeStrokePageIndex, point)
     }
 
+    private fun distanceToSegment(
+        px: Float,
+        py: Float,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float
+    ): Float {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val lenSq = dx * dx + dy * dy
+        if (lenSq <= 0.0001f) return hypot(px - x1, py - y1)
+        val t = (((px - x1) * dx + (py - y1) * dy) / lenSq).coerceIn(0f, 1f)
+        val projX = x1 + t * dx
+        val projY = y1 + t * dy
+        return hypot(px - projX, py - projY)
+    }
+
+    private fun isStrokeHitByEraser(stroke: DrawingStroke, point: StrokePoint, threshold: Float): Boolean {
+        val pts = stroke.points
+        if (pts.isEmpty()) return false
+        if (isShapeTool(stroke.tool) && pts.size >= 2) {
+            val p0 = pts[0]
+            val p1 = pts[1]
+            if (stroke.tool == ToolType.SHAPE_LINE || stroke.tool == ToolType.SHAPE_ARROW) {
+                return distanceToSegment(point.x, point.y, p0.x, p0.y, p1.x, p1.y) <= threshold
+            }
+            val minX = min(p0.x, p1.x) - threshold
+            val maxX = max(p0.x, p1.x) + threshold
+            val minY = min(p0.y, p1.y) - threshold
+            val maxY = max(p0.y, p1.y) + threshold
+            return point.x in minX..maxX && point.y in minY..maxY
+        }
+
+        for (i in pts.indices) {
+            val p = pts[i]
+            if (hypot(p.x - point.x, p.y - point.y) <= threshold) return true
+            if (i > 0) {
+                val prev = pts[i - 1]
+                if (distanceToSegment(point.x, point.y, prev.x, prev.y, p.x, p.y) <= threshold) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun splitStrokeWithPrecisionEraser(
+        stroke: DrawingStroke,
+        point: StrokePoint,
+        threshold: Float
+    ): List<DrawingStroke>? {
+        if (isShapeTool(stroke.tool)) {
+            return if (isStrokeHitByEraser(stroke, point, threshold)) emptyList() else null
+        }
+        val pts = stroke.points
+        if (pts.isEmpty()) return emptyList()
+
+        // Fast bounding-box check
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (p in pts) {
+            if (p.x < minX) minX = p.x
+            if (p.x > maxX) maxX = p.x
+            if (p.y < minY) minY = p.y
+            if (p.y > maxY) maxY = p.y
+        }
+        val effectiveThreshold = threshold + stroke.strokeWidth * 0.4f
+        if (point.x < minX - effectiveThreshold ||
+            point.x > maxX + effectiveThreshold ||
+            point.y < minY - effectiveThreshold ||
+            point.y > maxY + effectiveThreshold
+        ) {
+            return null
+        }
+
+        // Densify segments near the eraser so long segments split cleanly like Paint
+        val step = (threshold * 0.45f).coerceAtLeast(4f)
+        val densified = ArrayList<StrokePoint>(pts.size + 8)
+        densified.add(pts[0])
+        for (i in 1 until pts.size) {
+            val a = pts[i - 1]
+            val b = pts[i]
+            val segDistToEraser = distanceToSegment(point.x, point.y, a.x, a.y, b.x, b.y)
+            val segLen = hypot(b.x - a.x, b.y - a.y)
+            if (segDistToEraser <= effectiveThreshold + step && segLen > step) {
+                val subSteps = (segLen / step).toInt().coerceIn(2, 24)
+                for (s in 1 until subSteps) {
+                    val frac = s.toFloat() / subSteps
+                    densified.add(
+                        StrokePoint(
+                            x = a.x + (b.x - a.x) * frac,
+                            y = a.y + (b.y - a.y) * frac,
+                            pressure = a.pressure + (b.pressure - a.pressure) * frac
+                        )
+                    )
+                }
+            }
+            densified.add(b)
+        }
+
+        var anyErased = false
+        val runs = mutableListOf<MutableList<StrokePoint>>()
+        var currentRun: MutableList<StrokePoint>? = null
+
+        for (p in densified) {
+            val erased = hypot(p.x - point.x, p.y - point.y) <= effectiveThreshold
+            if (erased) {
+                anyErased = true
+                currentRun = null
+            } else {
+                if (currentRun == null) {
+                    currentRun = mutableListOf()
+                    runs.add(currentRun)
+                }
+                currentRun.add(p)
+            }
+        }
+
+        if (!anyErased) return null
+        return runs.filter { it.isNotEmpty() }.map { segmentPoints ->
+            stroke.copy(
+                id = UUID.randomUUID().toString(),
+                points = segmentPoints
+            )
+        }
+    }
+
     fun eraseAt(pageIndex: Int, point: StrokePoint) {
         val list = pageStrokesMap[pageIndex] ?: return
         if (list.isEmpty()) return
 
-        val threshold = if (eraserMode == EraserMode.STROKE) {
-            (eraserWidth * 1.5f).coerceAtLeast(24f)
+        val threshold = eraserRadiusInDoc
+
+        if (eraserMode == EraserMode.STROKE) {
+            val toRemove = mutableListOf<DrawingStroke>()
+            for (stroke in list) {
+                if (isStrokeHitByEraser(stroke, point, threshold)) {
+                    toRemove.add(stroke)
+                }
+            }
+            if (toRemove.isNotEmpty()) {
+                val updated = list.toMutableList()
+                updated.removeAll(toRemove)
+                pageStrokesMap[pageIndex] = updated
+                eraserModifiedCurrentGesture = true
+                notifyHistoryChanged()
+            }
         } else {
-            (eraserWidth * 0.8f).coerceAtLeast(14f)
-        }
-        val toRemove = mutableListOf<DrawingStroke>()
-
-        for (stroke in list) {
-            if (isShapeTool(stroke.tool) && stroke.points.size >= 2) {
-                val p0 = stroke.points[0]
-                val p1 = stroke.points[1]
-                val minX = min(p0.x, p1.x) - threshold
-                val maxX = max(p0.x, p1.x) + threshold
-                val minY = min(p0.y, p1.y) - threshold
-                val maxY = max(p0.y, p1.y) + threshold
-                if (point.x in minX..maxX && point.y in minY..maxY) {
-                    toRemove.add(stroke)
-                    continue
+            // EraserMode.PRECISION: Paint-style partial area erasing
+            var changed = false
+            val updated = ArrayList<DrawingStroke>(list.size)
+            for (stroke in list) {
+                val splitResult = splitStrokeWithPrecisionEraser(stroke, point, threshold)
+                if (splitResult == null) {
+                    updated.add(stroke)
+                } else {
+                    changed = true
+                    updated.addAll(splitResult)
                 }
             }
-            for (p in stroke.points) {
-                val dist = hypot(p.x - point.x, p.y - point.y)
-                if (dist <= threshold) {
-                    toRemove.add(stroke)
-                    break
-                }
+            if (changed) {
+                pageStrokesMap[pageIndex] = updated
+                eraserModifiedCurrentGesture = true
+                notifyHistoryChanged()
             }
-        }
-
-        if (toRemove.isNotEmpty()) {
-            val updated = list.toMutableList()
-            updated.removeAll(toRemove)
-            pageStrokesMap[pageIndex] = updated
-            erasedInCurrentGesture.addAll(toRemove)
-            notifyHistoryChanged()
         }
     }
 
@@ -485,18 +683,27 @@ class CanvasState(
     }
 
     fun endEraserGesture(): Int? {
-        if (erasedInCurrentGesture.isNotEmpty()) {
+        if (eraserModifiedCurrentGesture) {
             val targetPage = activeEraserPageIndex
+            val currentList = (pageStrokesMap[targetPage] ?: emptyList()).toList()
             synchronized(dirtyPages) { dirtyPages.add(targetPage) }
             if (undoStack.size >= 100) {
                 undoStack.removeAt(0)
             }
-            undoStack.add(CanvasAction.RemoveStrokes(targetPage, erasedInCurrentGesture.toList()))
+            undoStack.add(
+                CanvasAction.ReplacePageStrokes(
+                    pageIndex = targetPage,
+                    previousStrokes = eraserInitialPageStrokes,
+                    newStrokes = currentList
+                )
+            )
             redoStack.clear()
-            erasedInCurrentGesture.clear()
+            eraserInitialPageStrokes = emptyList()
+            eraserModifiedCurrentGesture = false
             notifyHistoryChanged()
             return targetPage
         }
+        eraserInitialPageStrokes = emptyList()
         return null
     }
 
@@ -515,6 +722,11 @@ class CanvasState(
                     val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
                     list.addAll(action.removed)
                     pageStrokesMap[action.pageIndex] = list
+                    redoStack.add(action)
+                    action.pageIndex
+                }
+                is CanvasAction.ReplacePageStrokes -> {
+                    pageStrokesMap[action.pageIndex] = action.previousStrokes
                     redoStack.add(action)
                     action.pageIndex
                 }
@@ -560,6 +772,11 @@ class CanvasState(
                     val list = pageStrokesMap[action.pageIndex]?.toMutableList() ?: mutableListOf()
                     list.removeAll(action.removed)
                     pageStrokesMap[action.pageIndex] = list
+                    undoStack.add(action)
+                    action.pageIndex
+                }
+                is CanvasAction.ReplacePageStrokes -> {
+                    pageStrokesMap[action.pageIndex] = action.newStrokes
                     undoStack.add(action)
                     action.pageIndex
                 }

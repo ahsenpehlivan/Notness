@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -97,6 +98,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
+import com.notness.ui.theme.CardShape
+import com.notness.ui.theme.LocalNotnessTheme
+import com.notness.ui.theme.NotnessFonts
+import com.notness.ui.theme.NotnessLogoMark
+import com.notness.ui.theme.NotnessPillButton
+import com.notness.ui.theme.NotnessTitleGradient
+import com.notness.ui.theme.NotnessTokens
+import com.notness.ui.theme.PillButtonTextStyle
+import com.notness.ui.theme.PillShape
+import com.notness.ui.theme.ambientGlow
+import com.notness.ui.theme.glass
+import com.notness.ui.theme.glowShadow
 import coil.compose.AsyncImage
 import com.notness.NotnessApplication
 import com.notness.data.model.Document
@@ -218,6 +248,9 @@ fun HomeScreen(
                     }
                     isImportingDocument = false
                     onOpenDocument(newDoc)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    isImportingDocument = false
+                    throw e
                 } catch (e: Exception) {
                     isImportingDocument = false
                     e.printStackTrace()
@@ -291,8 +324,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .width(260.dp)
                         .fillMaxHeight(),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp
+                    color = MaterialTheme.colorScheme.surface
                 ) {
                     SidebarContent(
                         folders = folders,
@@ -350,8 +382,9 @@ fun HomeScreen(
                 drawerState = drawerState,
                 drawerContent = {
                     ModalDrawerSheet(
-                        modifier = Modifier.width(300.dp),
-                        drawerContainerColor = MaterialTheme.colorScheme.surface
+                        modifier = Modifier.width(304.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surface,
+                        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
                     ) {
                         SidebarContent(
                             folders = folders,
@@ -459,17 +492,30 @@ fun HomeScreen(
             onDismissRequest = { showActionMenuSheet = false },
             sheetState = rememberModalBottomSheetState(),
             containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp, bottom = 12.dp)
             ) {
                 Text(
                     text = "Yeni Not veya Belge",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 24.sp,
+                        brush = if (LocalNotnessTheme.current.isDark) NotnessTitleGradient else null
+                    ),
                     color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Ne üzerine yazmak istersin?",
+                    fontFamily = NotnessFonts.Hand,
+                    fontSize = 21.sp,
+                    color = NotnessTokens.ink
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -613,7 +659,7 @@ fun HomeScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     Text("Sil", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -662,7 +708,7 @@ fun HomeScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     Text("Klasörü Sil", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -685,30 +731,101 @@ private fun ActionSheetItem(
     subtitle: String,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
             .clickable { onClick() }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconBg),
+                .size(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(iconTint.copy(alpha = 0.95f), iconTint.copy(alpha = 0.7f))
+                    )
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(text = subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
+    }
+}
+
+/** Yuvarlak cam ikon butonu (site başlığındaki .lang / .signIn hap butonlarının ikon karşılığı). */
+@Composable
+private fun GlassIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    size: androidx.compose.ui.unit.Dp = 42.dp,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .glass(
+                CircleShape,
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                NotnessTokens.lineStrong
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(size * 0.48f))
+    }
+}
+
+/** Site'deki .scribble: başlığın altına elle çizilmiş mavi çizgi, açılışta çizilerek belirir. */
+@Composable
+private fun ScribbleUnderline(modifier: Modifier = Modifier, color: Color) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            1f,
+            animationSpec = tween(
+                durationMillis = 1100,
+                delayMillis = 250,
+                easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+            )
+        )
+    }
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.01f, h * 0.70f)
+            cubicTo(w * 0.25f, h * 0.30f, w * 0.55f, h * 0.55f, w * 0.72f, h * 0.40f)
+            cubicTo(w * 0.85f, h * 0.30f, w * 0.93f, h * 0.45f, w * 0.99f, h * 0.35f)
+        }
+        val measure = PathMeasure().apply { setPath(path, false) }
+        val partial = Path()
+        measure.getSegment(0f, measure.length * progress.value, partial, true)
+        drawPath(
+            path = partial,
+            color = color,
+            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
     }
 }
 
@@ -727,71 +844,59 @@ private fun SidebarContent(
     onSync: () -> Unit,
     onDeleteFolder: (String) -> Unit
 ) {
+    val theme = LocalNotnessTheme.current
+    val accent = MaterialTheme.colorScheme.primary
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .ambientGlow(accent, theme.isDark)
+            .padding(horizontal = 18.dp, vertical = 20.dp)
     ) {
-        // App Header
+        // Marka başlığı
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "Logo",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
+            NotnessLogoMark(size = 40.dp)
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Notness",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 21.sp,
+                        letterSpacing = (-0.03).em
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "Not ve Defter",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp
-                    )
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = NotnessTokens.textMuted
                 )
             }
-            IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = "Ayarlar",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            GlassIconButton(
+                icon = Icons.Default.Settings,
+                contentDescription = "Ayarlar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                size = 38.dp,
+                onClick = onOpenSettings
+            )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
-        // All Notes Item
         SidebarFolderItem(
             title = "Tüm Notlar",
-            color = MaterialTheme.colorScheme.primary,
+            color = accent,
             count = documents.size,
             isSelected = selectedFolderId == null,
             onClick = { onSelectFolder(null) }
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        // Folders Section Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -801,29 +906,34 @@ private fun SidebarContent(
                 text = "KLASÖRLER",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 1.sp
-                )
+                    letterSpacing = 0.08.em,
+                    fontSize = 11.sp
+                ),
+                color = NotnessTokens.textMuted,
+                modifier = Modifier.padding(start = 6.dp)
             )
-            IconButton(
-                onClick = onCreateFolder,
-                modifier = Modifier.size(28.dp)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f))
+                    .clickable(onClick = onCreateFolder),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.CreateNewFolder,
+                    imageVector = Icons.Default.Add,
                     contentDescription = "Yeni Klasör",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    tint = NotnessTokens.ink,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Folders List
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             items(folders) { folder ->
                 val count = documents.count { it.folderId == folder.id }
@@ -836,96 +946,166 @@ private fun SidebarContent(
                     onDelete = { onDeleteFolder(folder.id) }
                 )
             }
+            if (folders.isEmpty()) {
+                item {
+                    Text(
+                        text = "Derslerini klasörlere ayır",
+                        fontFamily = NotnessFonts.Hand,
+                        fontSize = 22.sp,
+                        color = NotnessTokens.ink.copy(alpha = 0.8f),
+                        modifier = Modifier
+                            .padding(start = 8.dp, top = 6.dp)
+                            .rotate(-2f)
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        Spacer(modifier = Modifier.height(12.dp))
 
-        // Account Pill
-        Row(
+        // Hesap kartı
+        val cardShape = RoundedCornerShape(20.dp)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { if (currentUser != null) onOpenProfile() else onOpenAuth() }
-                .padding(vertical = 6.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .glass(cardShape, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f), NotnessTokens.line)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (currentUser != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clickable { if (currentUser != null) onOpenProfile() else onOpenAuth() }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (currentUser != null) {
+                                Brush.linearGradient(listOf(Color(0xFF5B74F5), Color(0xFF3651D6)))
+                            } else {
+                                Brush.linearGradient(
+                                    listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface)
+                                )
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val initial = currentUser?.displayName?.trim()?.firstOrNull()?.uppercaseChar()
+                    if (initial != null) {
+                        Text(
+                            text = initial.toString(),
+                            color = Color.White,
+                            fontFamily = NotnessFonts.Jakarta,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = currentUser?.displayName ?: "Giriş Yap / Kayıt Ol",
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (currentUser != null) Color(0xFF10B981) else NotnessTokens.textMuted)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (currentUser != null) {
+                                currentUser.email.ifBlank { "Hesabınız Aktif" }
+                            } else {
+                                "Misafir Modu"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = NotnessTokens.line)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSync() }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.AccountCircle,
+                    imageVector = Icons.Default.CloudSync,
                     contentDescription = null,
-                    tint = if (currentUser != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    tint = NotnessTokens.ink,
+                    modifier = Modifier.size(17.dp)
                 )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.width(9.dp))
                 Text(
-                    text = currentUser?.displayName ?: "Giriş Yap / Kayıt Ol",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (currentUser != null) {
-                        currentUser.email.ifBlank { "Hesabınız Aktif" }
+                    text = if (currentUser == null) {
+                        "Buluta Bağlan"
                     } else {
-                        "Misafir Modu"
+                        when (syncState) {
+                            is SyncState.Syncing -> "Eşitleniyor..."
+                            is SyncState.Success -> "Bulut Güncel"
+                            is SyncState.Error -> "Tekrar Eşitle"
+                            SyncState.Idle -> "Bulut Eşitle"
+                        }
                     },
-                    fontSize = 10.sp,
-                    color = if (currentUser != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Cloud Sync Status Pill
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { onSync() }
-                .padding(vertical = 6.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.CloudSync,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (currentUser == null) {
-                    "Buluta Bağlan"
+@Composable
+private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .clip(PillShape)
+            .then(
+                if (selected) {
+                    Modifier.background(accent)
                 } else {
-                    when (syncState) {
-                        is SyncState.Syncing -> "Eşitleniyor..."
-                        is SyncState.Success -> "Bulut Güncel"
-                        is SyncState.Error -> "Tekrar Eşitle"
-                        SyncState.Idle -> "Bulut Eşitle"
-                    }
-                },
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                        .border(1.dp, NotnessTokens.lineStrong, PillShape)
+                }
             )
-        }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -950,264 +1130,247 @@ private fun MainContentArea(
     onOpenProfile: () -> Unit
 ) {
     val activeFolder = folders.find { it.id == selectedFolderId }
+    val theme = LocalNotnessTheme.current
+    val accent = MaterialTheme.colorScheme.primary
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-            ) {
-                // Header Row
-                Row(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .ambientGlow(accent, theme.isDark)
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp)
                 ) {
-                    if (!isWideScreen) {
-                        IconButton(onClick = onOpenDrawer, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                Icons.Default.Menu,
-                                contentDescription = "Menü",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = activeFolder?.name ?: "Tüm Notlar",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                        Text(
-                            text = "${documents.size} belge",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                    }
-
-                    // Quick Actions
+                    // Üst bar: menü · marka · profil
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (!isWideScreen) {
+                            GlassIconButton(
+                                icon = Icons.Default.Menu,
+                                contentDescription = "Menü",
+                                onClick = onOpenDrawer
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            NotnessLogoMark(size = 30.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Notness",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 18.sp,
+                                    letterSpacing = (-0.03).em
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
                         if (isWideScreen) {
-                            Button(
-                                onClick = onOpenPdf,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.height(36.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("PDF / Slayt Aç", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                NotnessPillButton(onClick = onOpenPdf) {
+                                    Icon(Icons.Default.PictureAsPdf, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                    Text("PDF / Slayt Aç", style = PillButtonTextStyle, color = Color.White)
+                                }
+                                NotnessPillButton(onClick = onOpenImage, filled = false) {
+                                    Icon(Icons.Default.Image, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(17.dp))
+                                    Text("Fotoğraf", style = PillButtonTextStyle, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                NotnessPillButton(onClick = onCreateNotebook, filled = false) {
+                                    Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(17.dp))
+                                    Text("Defter", style = PillButtonTextStyle, color = MaterialTheme.colorScheme.onSurface)
+                                }
                             }
-
-                            Button(
-                                onClick = onOpenImage,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.height(36.dp)
-                            ) {
-                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Fotoğraf", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-
-                            Button(
-                                onClick = onCreateNotebook,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.height(36.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Defter", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                            Spacer(modifier = Modifier.width(12.dp))
                         }
-
-                        IconButton(
-                            onClick = onOpenProfile,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Icon(
-                                Icons.Default.AccountCircle,
-                                contentDescription = "Profil",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        GlassIconButton(
+                            icon = Icons.Default.AccountCircle,
+                            contentDescription = "Profil",
+                            tint = NotnessTokens.ink,
+                            onClick = onOpenProfile
+                        )
                     }
-                }
 
-                // Search & Filter Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                        placeholder = {
-                            Text("Ara...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        )
-                    )
-                }
+                    Spacer(modifier = Modifier.height(22.dp))
 
-                // Filter Chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = typeFilter == null,
-                        onClick = { onTypeFilterChange(null) },
-                        label = { Text("Tümü (${documents.size})", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                    FilterChip(
-                        selected = typeFilter == DocumentType.PDF,
-                        onClick = { onTypeFilterChange(if (typeFilter == DocumentType.PDF) null else DocumentType.PDF) },
-                        label = { Text("PDF", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                    FilterChip(
-                        selected = typeFilter == DocumentType.IMAGE,
-                        onClick = { onTypeFilterChange(if (typeFilter == DocumentType.IMAGE) null else DocumentType.IMAGE) },
-                        label = { Text("Fotoğraf", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                    FilterChip(
-                        selected = typeFilter == DocumentType.NOTEBOOK,
-                        onClick = { onTypeFilterChange(if (typeFilter == DocumentType.NOTEBOOK) null else DocumentType.NOTEBOOK) },
-                        label = { Text("Defter", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            }
-        },
-        floatingActionButton = {
-            if (!isWideScreen) {
-                FloatingActionButton(
-                    onClick = onOpenActionSheet,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
-                    shape = CircleShape
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Yeni Ekle")
-                }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp)
-        ) {
-            if (documents.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Note,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
+                    // Büyük gradyan başlık + el çizimi alt çizgi
+                    val title = activeFolder?.name ?: "Tüm Notlar"
+                    Box {
                         Text(
-                            text = "Henüz bir not veya PDF eklenmemiş",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = title,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 38.sp,
+                                lineHeight = 40.sp,
+                                letterSpacing = (-0.045).em,
+                                brush = if (theme.isDark) NotnessTitleGradient else null
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Yukarıdaki butonlardan 'PDF / Slayt Aç' veya 'Defter' ile başlayabilirsiniz.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ScribbleUnderline(
+                            color = accent,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .width((title.length.coerceAtMost(14) * 17).dp)
+                                .height(10.dp)
                         )
                     }
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = if (isWideScreen) 210.dp else 160.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(documents) { doc ->
-                        val folder = folders.find { it.id == doc.folderId }
-                        DocumentCard(
-                            document = doc,
-                            folder = folder,
-                            onClick = { onOpenDocument(doc) },
-                            onMove = { onMoveDocument(doc) },
-                            onDelete = { onDeleteDocument(doc.id) }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (documents.size == 1) "1 belge" else "${documents.size} belge",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Cam arama alanı
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .glass(
+                                PillShape,
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                NotnessTokens.lineStrong
+                            )
+                            .padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = NotnessTokens.textMuted,
+                            modifier = Modifier.size(19.dp)
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    "Notlarında ara",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                                    color = NotnessTokens.textMuted
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(accent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Filtre hapları
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(top = 14.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterPill("Tümü · ${documents.size}", typeFilter == null) { onTypeFilterChange(null) }
+                        FilterPill("PDF", typeFilter == DocumentType.PDF) {
+                            onTypeFilterChange(if (typeFilter == DocumentType.PDF) null else DocumentType.PDF)
+                        }
+                        FilterPill("Fotoğraf", typeFilter == DocumentType.IMAGE) {
+                            onTypeFilterChange(if (typeFilter == DocumentType.IMAGE) null else DocumentType.IMAGE)
+                        }
+                        FilterPill("Defter", typeFilter == DocumentType.NOTEBOOK) {
+                            onTypeFilterChange(if (typeFilter == DocumentType.NOTEBOOK) null else DocumentType.NOTEBOOK)
+                        }
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (!isWideScreen) {
+                    NotnessPillButton(
+                        onClick = onOpenActionSheet,
+                        modifier = Modifier.height(56.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        Text("Yeni", style = PillButtonTextStyle.copy(fontSize = 16.sp), color = Color.White)
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 20.dp)
+            ) {
+                if (documents.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(bottom = 60.dp)
+                        ) {
+                            Text(
+                                text = "İlk notunu buraya yaz",
+                                fontFamily = NotnessFonts.Hand,
+                                fontSize = 34.sp,
+                                color = NotnessTokens.ink,
+                                modifier = Modifier.rotate(-3f)
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "Henüz bir not veya PDF yok",
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Bir PDF, sunum ya da fotoğraf aç veya boş bir defter başlat.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            NotnessPillButton(onClick = if (isWideScreen) onCreateNotebook else onOpenActionSheet) {
+                                Icon(Icons.Default.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text("Başla", style = PillButtonTextStyle, color = Color.White)
+                            }
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = if (isWideScreen) 210.dp else 150.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(documents) { doc ->
+                            val folder = folders.find { it.id == doc.folderId }
+                            DocumentCard(
+                                document = doc,
+                                folder = folder,
+                                onClick = { onOpenDocument(doc) },
+                                onMove = { onMoveDocument(doc) },
+                                onDelete = { onDeleteDocument(doc.id) }
+                            )
+                        }
                     }
                 }
             }
@@ -1225,64 +1388,83 @@ private fun SidebarFolderItem(
     onDelete: (() -> Unit)? = null
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(14.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                else Color.Transparent
+            .clip(shape)
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.32f), shape)
+                } else {
+                    Modifier
+                }
             )
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(9.dp)
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 14.sp
             ),
+            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            text = "$count",
-            style = MaterialTheme.typography.bodySmall.copy(
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp
+        Box(
+            modifier = Modifier
+                .clip(PillShape)
+                .background(
+                    if (isSelected) accent.copy(alpha = 0.28f)
+                    else MaterialTheme.colorScheme.surfaceVariant
+                )
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "$count",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                color = if (isSelected) NotnessTokens.ink else MaterialTheme.colorScheme.onSurfaceVariant
             )
-        )
+        }
 
         if (onDelete != null) {
             Box {
                 IconButton(
                     onClick = { showMenu = true },
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = "Klasör Menüsü",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
+                        tint = NotnessTokens.textMuted,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ) {
                     DropdownMenuItem(
-                        text = { Text("Klasörü Sil", color = MaterialTheme.colorScheme.primary) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        text = { Text("Klasörü Sil", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = {
                             showMenu = false
                             onDelete()
@@ -1291,6 +1473,34 @@ private fun SidebarFolderItem(
                 }
             }
         }
+    }
+}
+
+/** Site'deki defter kâğıdı (--paper, --paper-line) üzerinde şablona göre desen. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPaper(template: PageTemplate?) {
+    drawRect(Color(0xFFEEF1F6))
+    val line = Color(0xFFCDD6EA)
+    val step = 14.dp.toPx()
+    when (template) {
+        PageTemplate.GRID, null -> {
+            var x = step
+            while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x, size.height), 1f); x += step }
+            var y = step
+            while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y), 1f); y += step }
+        }
+        PageTemplate.LINED -> {
+            var y = step * 1.6f
+            while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y), 1.2f); y += step }
+        }
+        PageTemplate.DOTTED -> {
+            var y = step
+            while (y < size.height) {
+                var x = step
+                while (x < size.width) { drawCircle(Color(0xFFA7B3CF), 1.3f, Offset(x, y)); x += step }
+                y += step
+            }
+        }
+        PageTemplate.BLANK -> Unit
     }
 }
 
@@ -1304,44 +1514,49 @@ private fun DocumentCard(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.forLanguageTag("tr-TR")) }
+    val accent = MaterialTheme.colorScheme.primary
 
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            .clip(CardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, NotnessTokens.line, CardShape)
+            .clickable { onClick() }
+            .padding(8.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Preview thumbnail
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.25f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                if (document.thumbnailPath != null) {
-                    AsyncImage(
-                        model = File(document.thumbnailPath),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else if (document.type == DocumentType.IMAGE && document.filePath != null) {
-                    AsyncImage(
-                        model = File(document.filePath),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Önizleme
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.18f)
+                .clip(RoundedCornerShape(15.dp))
+                .drawBehind { drawPaper(if (document.type == DocumentType.NOTEBOOK) document.defaultTemplate else null) },
+            contentAlignment = Alignment.Center
+        ) {
+            if (document.thumbnailPath != null) {
+                AsyncImage(
+                    model = File(document.thumbnailPath),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else if (document.type == DocumentType.IMAGE && document.filePath != null) {
+                AsyncImage(
+                    model = File(document.filePath),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF5B74F5), Color(0xFF3651D6)))),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = when (document.type) {
                                 DocumentType.PDF -> Icons.Default.PictureAsPdf
@@ -1349,141 +1564,134 @@ private fun DocumentCard(
                                 DocumentType.NOTEBOOK -> Icons.AutoMirrored.Filled.Note
                             },
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = when (document.type) {
-                                DocumentType.PDF -> "PDF Belgesi"
-                                DocumentType.IMAGE -> "Fotoğraf Notu"
-                                DocumentType.NOTEBOOK -> when (document.defaultTemplate) {
-                                    PageTemplate.GRID -> "Kareli Defter"
-                                    PageTemplate.LINED -> "Çizgili Defter"
-                                    PageTemplate.DOTTED -> "Noktalı Defter"
-                                    PageTemplate.BLANK -> "Düz Kağıt"
-                                }
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
-                }
-
-                // Page count badge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.65f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "${document.pageCount} sf",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        text = when (document.type) {
+                            DocumentType.PDF -> "PDF Belgesi"
+                            DocumentType.IMAGE -> "Fotoğraf Notu"
+                            DocumentType.NOTEBOOK -> when (document.defaultTemplate) {
+                                PageTemplate.GRID -> "Kareli Defter"
+                                PageTemplate.LINED -> "Çizgili Defter"
+                                PageTemplate.DOTTED -> "Noktalı Defter"
+                                PageTemplate.BLANK -> "Düz Kağıt"
+                            }
+                        },
+                        fontFamily = NotnessFonts.Hand,
+                        fontSize = 19.sp,
+                        color = Color(0xFF2D47C9)
                     )
                 }
             }
 
-            // Info section
-            Column(modifier = Modifier.padding(12.dp)) {
+            // Sayfa sayısı rozeti
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .clip(PillShape)
+                    .background(Color(0xFF181414).copy(alpha = 0.72f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "${document.pageCount} sf",
+                    color = Color.White,
+                    fontFamily = NotnessFonts.Inter,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Bilgi
+        Column(modifier = Modifier.padding(start = 6.dp, end = 2.dp, top = 10.dp, bottom = 4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = document.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "İşlemler",
+                            tint = NotnessTokens.textMuted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Klasöre Taşı") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onMove()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sil", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (folder != null) Color(folder.colorHex) else accent)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = document.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
+                        text = folder?.name ?: "Genel",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Box {
-                        IconButton(
-                            onClick = { showMenu = true },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "İşlemler",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Klasöre Taşı") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onMove()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sil", color = MaterialTheme.colorScheme.primary) },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                onClick = {
-                                    showMenu = false
-                                    onDelete()
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (folder != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(folder.colorHex))
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = folder.name,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Genel",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                    }
-
-                    Text(
-                        text = dateFormat.format(Date(document.updatedAt)),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = dateFormat.format(Date(document.updatedAt)),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                    color = NotnessTokens.textMuted
+                )
             }
         }
     }

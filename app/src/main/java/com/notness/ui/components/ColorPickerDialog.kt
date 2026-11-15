@@ -1,5 +1,7 @@
 package com.notness.ui.components
 
+import androidx.compose.ui.unit.em
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,7 +99,7 @@ fun ColorPickerDialog(
         title = {
             Text(
                 "Renk Paleti ve Seçici",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.03).em)
             )
         },
         text = {
@@ -114,9 +116,9 @@ fun ColorPickerDialog(
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(selectedColor)
-                            .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                            .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {

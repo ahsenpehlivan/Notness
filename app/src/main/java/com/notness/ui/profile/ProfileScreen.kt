@@ -1,5 +1,17 @@
 package com.notness.ui.profile
 
+import com.notness.ui.theme.PillShape
+import com.notness.ui.theme.CardShape
+import com.notness.ui.theme.LocalNotnessTheme
+import com.notness.ui.theme.NotnessFonts
+import com.notness.ui.theme.NotnessTokens
+import com.notness.ui.theme.ambientGlow
+import com.notness.ui.theme.glowShadow
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.draw.rotate
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
@@ -64,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -86,6 +100,7 @@ fun ProfileScreen(
     onSwitchAccount: () -> Unit = onSignOut,
     onOpenAuth: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val app = NotnessApplication.instance
     val repo = app.notesRepository
     val storageManager = app.storageManager
@@ -102,6 +117,7 @@ fun ProfileScreen(
     var showSignOutConfirmDialog by remember { mutableStateOf(false) }
     var showSwitchAccountDialog by remember { mutableStateOf(false) }
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var passwordUpdatedNotice by remember { mutableStateOf<String?>(null) }
 
     val totalPages = documents.sumOf { it.pageCount }
@@ -116,13 +132,19 @@ fun ProfileScreen(
     val timeFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", trLocale) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.background)
+            .ambientGlow(MaterialTheme.colorScheme.primary, LocalNotnessTheme.current.isDark),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         text = "Hesap & Profil",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.03).em
+                        ),
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 },
@@ -155,7 +177,7 @@ fun ProfileScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = Color.Transparent
                 )
             )
         }
@@ -178,9 +200,9 @@ fun ProfileScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CardShape)
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .border(1.dp, NotnessTokens.line, CardShape)
                         .padding(18.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -190,22 +212,19 @@ fun ProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(60.dp)
+                                    .glowShadow(MaterialTheme.colorScheme.primary, 0.6f, CircleShape, 14.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                                            )
-                                        )
+                                        Brush.linearGradient(listOf(Color(0xFF5B74F5), Color(0xFF3651D6)))
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = userInitial,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 26.sp,
+                                    fontFamily = NotnessFonts.Jakarta,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                             }
@@ -215,7 +234,10 @@ fun ProfileScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = userName,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.03).em
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -240,7 +262,7 @@ fun ProfileScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
@@ -264,7 +286,7 @@ fun ProfileScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
@@ -298,7 +320,7 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     if (currentUser != null) Color(0xFF10B981).copy(alpha = 0.12f)
                                     else MaterialTheme.colorScheme.surfaceVariant
@@ -331,8 +353,8 @@ fun ProfileScreen(
                     text = "DERS & NOT İSTATİSTİKLERİ",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 1.sp
+                        color = LocalNotnessTheme.current.accentHover,
+                        letterSpacing = 0.08.em
                     )
                 )
 
@@ -365,17 +387,17 @@ fun ProfileScreen(
                     text = "BULUT SENKRONİZASYONU",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 1.sp
+                        color = LocalNotnessTheme.current.accentHover,
+                        letterSpacing = 0.08.em
                     )
                 )
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CardShape)
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .border(1.dp, NotnessTokens.line, CardShape)
                         .padding(16.dp)
                 ) {
                     Column {
@@ -386,7 +408,7 @@ fun ProfileScreen(
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -440,7 +462,7 @@ fun ProfileScreen(
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary
                             ),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = PillShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(42.dp)
@@ -480,17 +502,17 @@ fun ProfileScreen(
                     text = "HESAP & GÜVENLİK AYARLARI",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 1.sp
+                        color = LocalNotnessTheme.current.accentHover,
+                        letterSpacing = 0.08.em
                     )
                 )
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CardShape)
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .border(1.dp, NotnessTokens.line, CardShape)
                         .padding(16.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -498,9 +520,9 @@ fun ProfileScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(Color(0xFF10B981).copy(alpha = 0.12f))
-                                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                                     .padding(10.dp)
                             ) {
                                 Text(
@@ -518,7 +540,7 @@ fun ProfileScreen(
                                     passwordUpdatedNotice = null
                                     showChangePasswordDialog = true
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = PillShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(42.dp)
@@ -530,7 +552,7 @@ fun ProfileScreen(
 
                             OutlinedButton(
                                 onClick = { showSwitchAccountDialog = true },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = PillShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(42.dp)
@@ -546,7 +568,7 @@ fun ProfileScreen(
                                     containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                                     contentColor = MaterialTheme.colorScheme.error
                                 ),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = PillShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(42.dp)
@@ -554,6 +576,27 @@ fun ProfileScreen(
                                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Oturumu Kapat", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+
+                            OutlinedButton(
+                                onClick = { showDeleteAccountDialog = true },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                shape = PillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Hesabı Kalıcı Olarak Sil", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         } else {
                             Text(
@@ -569,7 +612,7 @@ fun ProfileScreen(
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary
                                 ),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = PillShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(44.dp)
@@ -637,7 +680,7 @@ fun ProfileScreen(
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -678,7 +721,7 @@ fun ProfileScreen(
                     },
                     enabled = !resetLoading,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     if (resetLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -746,7 +789,7 @@ fun ProfileScreen(
                                 )
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -762,7 +805,7 @@ fun ProfileScreen(
                         singleLine = true,
                         visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -802,7 +845,7 @@ fun ProfileScreen(
                     },
                     enabled = !passLoading,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     if (passLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -851,7 +894,7 @@ fun ProfileScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary
                     ),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     Text("Hesap Değiştir", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -893,13 +936,101 @@ fun ProfileScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error
                     ),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     Text("Çıkış Yap", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutConfirmDialog = false }) {
+                    Text("Vazgeç", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    // Delete Account Confirmation Dialog
+    if (showDeleteAccountDialog) {
+        var isDeletingAccount by remember { mutableStateOf(false) }
+        var deleteErrorMsg by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDeletingAccount) showDeleteAccountDialog = false
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Hesabınızı Kalıcı Olarak Silmek İstiyor musunuz?",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Bu işlem geri alınamaz. Notness hesabınız ve hesabınıza bağlı tüm klasörler, belgeler, PDF'ler ve el yazısı notlarınız hem buluttan hem de bu cihazdan kalıcı olarak silinecektir.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp
+                    )
+                    if (deleteErrorMsg != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = deleteErrorMsg ?: "",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        isDeletingAccount = true
+                        deleteErrorMsg = null
+                        scope.launch {
+                            val result = syncManager.deleteAccount(repo)
+                            isDeletingAccount = false
+                            result.fold(
+                                onSuccess = {
+                                    showDeleteAccountDialog = false
+                                    Toast.makeText(
+                                        context,
+                                        "Hesabınız ve tüm verileriniz kalıcı olarak silindi.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    onBack()
+                                },
+                                onFailure = { ex ->
+                                    deleteErrorMsg = ex.localizedMessage ?: "Hesap silinemedi."
+                                }
+                            )
+                        }
+                    },
+                    enabled = !isDeletingAccount,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    shape = PillShape
+                ) {
+                    if (isDeletingAccount) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Evet, Hesabımı Sil", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteAccountDialog = false },
+                    enabled = !isDeletingAccount
+                ) {
                     Text("Vazgeç", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -916,31 +1047,34 @@ private fun MetricCard(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .border(1.dp, NotnessTokens.line, RoundedCornerShape(20.dp))
+            .padding(vertical = 14.dp, horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF5B74F5), Color(0xFF3651D6)))),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = Color.White,
                     modifier = Modifier.size(16.dp)
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.04).em
+                ),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(

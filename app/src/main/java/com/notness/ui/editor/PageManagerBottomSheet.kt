@@ -1,5 +1,7 @@
 package com.notness.ui.editor
 
+import com.notness.ui.theme.PillShape
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,12 +121,12 @@ fun PageManagerBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(155.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(Color.White)
                                 .border(
                                     width = if (isSelected) 3.dp else 1.dp,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = RoundedCornerShape(14.dp)
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -192,7 +194,7 @@ fun PageManagerBottomSheet(
                 Button(
                     onClick = { showAddTemplateDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = PillShape,
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -203,7 +205,7 @@ fun PageManagerBottomSheet(
                 if (totalPages > 1) {
                     OutlinedButton(
                         onClick = { showDeleteConfirmDialog = true },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = PillShape,
                         modifier = Modifier.height(44.dp)
                     ) {
                         Icon(
@@ -318,7 +320,7 @@ fun PageManagerBottomSheet(
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = PillShape
                 ) {
                     Text("Evet, Sil", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -341,7 +343,7 @@ private fun PageTemplateOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable { onClick() }
             .padding(12.dp),
@@ -350,7 +352,7 @@ private fun PageTemplateOption(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {

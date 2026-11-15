@@ -1,5 +1,7 @@
 package com.notness
 
+import com.notness.ui.theme.PillShape
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -69,15 +71,24 @@ import com.notness.ui.editor.NoteEditorScreen
 import com.notness.ui.home.HomeScreen
 import com.notness.ui.profile.ProfileScreen
 import com.notness.ui.theme.NotnessTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+data class ExternalPdfRequest(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: Uri,
+    val displayName: String? = null
+)
+
 class MainActivity : ComponentActivity() {
-    private val pendingExternalPdfUri = MutableStateFlow<Uri?>(null)
+    private val pendingExternalPdf = MutableStateFlow<ExternalPdfRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,18 +98,35 @@ class MainActivity : ComponentActivity() {
         setContent {
             val app = NotnessApplication.instance
             val themeId by app.notesRepository.themeId.collectAsState()
-            val externalPdfUri by pendingExternalPdfUri.collectAsState()
+            val externalPdfRequest by pendingExternalPdf.collectAsState()
+            // Sistem çubuklarını temaya uydur (koyu temada açık renkli ikonlar).
+            androidx.compose.runtime.LaunchedEffect(themeId.isDark) {
+                val style = if (themeId.isDark) {
+                    androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    androidx.activity.SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
             NotnessTheme(themeId = themeId) {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
                         .statusBarsPadding()
                         .navigationBarsPadding(),
                     color = MaterialTheme.colorScheme.background
                 ) {
                     AppNavigation(
-                        externalPdfUri = externalPdfUri,
-                        onExternalPdfConsumed = { pendingExternalPdfUri.value = null }
+                        externalPdfRequest = externalPdfRequest,
+                        onExternalPdfConsumed = { requestId ->
+                            if (pendingExternalPdf.value?.id == requestId) {
+                                pendingExternalPdf.value = null
+                            }
+                        }
                     )
                 }
             }
@@ -116,26 +144,35 @@ class MainActivity : ComponentActivity() {
         if (intent == null || intent.getBooleanExtra("notness_pdf_handled", false)) return
         val uri: Uri? = when (intent.action) {
             Intent.ACTION_VIEW -> {
-                val data = intent.data
+                val data = intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
                 val scheme = data?.scheme?.lowercase()
                 if (scheme == "content" || scheme == "file") data else null
             }
             Intent.ACTION_SEND -> {
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                    ?: intent.data?.takeIf {
+                        val s = it.scheme?.lowercase()
+                        s == "content" || s == "file"
+                    }
             }
             else -> null
         }
         if (uri != null) {
             intent.putExtra("notness_pdf_handled", true)
-            pendingExternalPdfUri.value = uri
+            val resolvedName = resolveExternalFileName(this, uri)
+            pendingExternalPdf.value = ExternalPdfRequest(
+                uri = uri,
+                displayName = resolvedName
+            )
         }
     }
 }
 
 @Composable
 fun AppNavigation(
-    externalPdfUri: Uri? = null,
-    onExternalPdfConsumed: () -> Unit = {}
+    externalPdfRequest: ExternalPdfRequest? = null,
+    onExternalPdfConsumed: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = NotnessApplication.instance
@@ -176,59 +213,86 @@ fun AppNavigation(
     }
 
     var isImportingExternalDoc by remember { mutableStateOf(false) }
+    val handledExternalRequestIds = remember { mutableSetOf<String>() }
 
     // Automatically import & open PDFs / PPTX / DOCX opened externally via "Open With" / WhatsApp / Files
-    LaunchedEffect(externalPdfUri, isInitialized, currentUser?.id, isGuestMode) {
-        val uri = externalPdfUri ?: return@LaunchedEffect
-        if (!isInitialized) return@LaunchedEffect
-        if (currentUser == null && !isGuestMode) return@LaunchedEffect
+    LaunchedEffect(externalPdfRequest?.id) {
+        val request = externalPdfRequest ?: return@LaunchedEffect
+        if (!handledExternalRequestIds.add(request.id)) return@LaunchedEffect
 
-        onExternalPdfConsumed()
-        val docId = UUID.randomUUID().toString()
-        var destFile: File? = null
         isImportingExternalDoc = true
-        try {
-            val originalName = resolveExternalFileName(context, uri) ?: "Ders Notu.pdf"
-            destFile = storageManager.importPdfFromUri(uri, docId)
-            val (pageCount, thumbPath) = withContext(Dispatchers.IO) {
-                val helper = PdfRendererHelper(destFile)
-                try {
-                    val count = helper.pageCount.coerceAtLeast(1)
-                    val thumbBmp = helper.renderThumbnail()
-                    val savedThumb = if (thumbBmp != null) {
-                        storageManager.saveThumbnail(docId, thumbBmp)
-                    } else {
-                        null
+        scope.launch {
+            val docId = UUID.randomUUID().toString()
+            var destFile: File? = null
+            try {
+                val (importedFile, pageCount, thumbPath, originalName) = withContext(NonCancellable + Dispatchers.IO) {
+                    val name = request.displayName ?: resolveExternalFileName(context, request.uri) ?: "Ders Notu.pdf"
+                    val file = storageManager.importPdfFromUri(request.uri, docId, context.contentResolver)
+                    val helper = PdfRendererHelper(file)
+                    try {
+                        val count = helper.pageCount.coerceAtLeast(1)
+                        val thumbBmp = helper.renderThumbnail()
+                        val savedThumb = if (thumbBmp != null) {
+                            storageManager.saveThumbnail(docId, thumbBmp)
+                        } else {
+                            null
+                        }
+                        listOf(file, count, savedThumb, name)
+                    } finally {
+                        helper.close()
                     }
-                    count to savedThumb
-                } finally {
-                    helper.close()
                 }
-            }
-            val newDoc = Document(
-                id = docId,
-                folderId = null,
-                title = storageManager.stripSupportedDocumentExtension(originalName),
-                type = DocumentType.PDF,
-                filePath = destFile.absolutePath,
-                pageCount = pageCount,
-                thumbnailPath = thumbPath
-            )
-            repo.addDocument(newDoc)
-            if (currentUser != null && repo.isAutoSyncEnabled.value) {
-                app.applicationScope.launch {
-                    syncManager.syncSingleDocument(newDoc, storageManager, repo.folders.value.map { it.id }.toSet())
+                val resolvedFile = importedFile as File
+                val resolvedPageCount = pageCount as Int
+                val resolvedThumbPath = thumbPath as String?
+                val resolvedOriginalName = originalName as String
+                destFile = resolvedFile
+
+                // Wait briefly if Supabase session initialization is still finishing on cold start
+                var waitAttempts = 0
+                while (!syncManager.isInitialized.value && waitAttempts < 30) {
+                    delay(50L)
+                    waitAttempts++
                 }
+
+                // If no user is signed in and guest mode is not active yet, automatically enable guest mode
+                // so the document opened from WhatsApp/Files opens immediately without blocking on AuthScreen
+                if (syncManager.currentUser.value == null && !syncManager.isGuestMode.value) {
+                    syncManager.setGuestMode(true)
+                }
+
+                // Ensure repository has loaded the active user's scope before adding the document
+                repo.setActiveUser(syncManager.currentUser.value?.id)
+
+                val newDoc = Document(
+                    id = docId,
+                    folderId = null,
+                    title = storageManager.stripSupportedDocumentExtension(resolvedOriginalName),
+                    type = DocumentType.PDF,
+                    filePath = resolvedFile.absolutePath,
+                    pageCount = resolvedPageCount,
+                    thumbnailPath = resolvedThumbPath
+                )
+                repo.addDocument(newDoc)
+                if (syncManager.currentUser.value != null && repo.isAutoSyncEnabled.value) {
+                    app.applicationScope.launch {
+                        syncManager.syncSingleDocument(newDoc, storageManager, repo.folders.value.map { it.id }.toSet())
+                    }
+                }
+                showAuthScreen = false
+                showProfileScreen = false
+                activeDocumentFallback = newDoc
+                activeDocumentId = newDoc.id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                e.printStackTrace()
+                destFile?.let { f -> if (f.exists()) f.delete() }
+                Toast.makeText(context, storageManager.describePdfImportError(e), Toast.LENGTH_LONG).show()
+            } finally {
+                isImportingExternalDoc = false
+                onExternalPdfConsumed(request.id)
             }
-            isImportingExternalDoc = false
-            showProfileScreen = false
-            activeDocumentFallback = newDoc
-            activeDocumentId = newDoc.id
-        } catch (e: Exception) {
-            isImportingExternalDoc = false
-            e.printStackTrace()
-            destFile?.let { f -> if (f.exists()) f.delete() }
-            Toast.makeText(context, storageManager.describePdfImportError(e), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -408,7 +472,7 @@ private fun PasswordRecoveryDialog(
                             )
                         }
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -424,7 +488,7 @@ private fun PasswordRecoveryDialog(
                     singleLine = true,
                     visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -459,7 +523,7 @@ private fun PasswordRecoveryDialog(
                 },
                 enabled = !isSaving,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(8.dp)
+                shape = PillShape
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)

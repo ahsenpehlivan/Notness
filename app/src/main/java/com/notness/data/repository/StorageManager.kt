@@ -1,5 +1,6 @@
 package com.notness.data.repository
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -101,25 +102,37 @@ class StorageManager(private val context: Context) {
         return -1
     }
 
-    private fun copyUriToTempFile(uri: Uri, tmpFile: File) {
+    private fun copyUriToTempFile(
+        uri: Uri,
+        tmpFile: File,
+        preferredResolver: ContentResolver? = null
+    ) {
         var copied = false
+        val resolvers = buildList {
+            if (preferredResolver != null) add(preferredResolver)
+            if (preferredResolver !== context.contentResolver) add(context.contentResolver)
+        }
 
         // Strategy 1: Standard ContentResolver.openInputStream
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tmpFile).use { output ->
-                    input.copyTo(output)
-                    output.flush()
-                    try { output.fd.sync() } catch (_: Exception) {}
-                }
-                copied = tmpFile.exists() && tmpFile.length() > 0L
-            }
-        } catch (_: Exception) {}
-
-        // Strategy 2: ParcelFileDescriptor fallback (handles raw/virtual DownloadsProvider URIs)
-        if (!copied) {
+        for (resolver in resolvers) {
+            if (copied) break
             try {
-                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                resolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        try { output.fd.sync() } catch (_: Exception) {}
+                    }
+                    copied = tmpFile.exists() && tmpFile.length() > 0L
+                }
+            } catch (_: Exception) {}
+        }
+
+        // Strategy 2: ParcelFileDescriptor fallback (handles raw/virtual DownloadsProvider & WhatsApp URIs)
+        for (resolver in resolvers) {
+            if (copied) break
+            try {
+                resolver.openFileDescriptor(uri, "r")?.use { pfd ->
                     FileInputStream(pfd.fileDescriptor).use { input ->
                         FileOutputStream(tmpFile).use { output ->
                             input.copyTo(output)
@@ -133,9 +146,10 @@ class StorageManager(private val context: Context) {
         }
 
         // Strategy 3: openTypedAssetFileDescriptor fallback
-        if (!copied) {
+        for (resolver in resolvers) {
+            if (copied) break
             try {
-                context.contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.use { afd ->
+                resolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.use { afd ->
                     afd.createInputStream().use { input ->
                         FileOutputStream(tmpFile).use { output ->
                             input.copyTo(output)
@@ -224,7 +238,11 @@ class StorageManager(private val context: Context) {
         }
     }
 
-    suspend fun importPdfFromUri(uri: Uri, docId: String): File = withContext(Dispatchers.IO) {
+    suspend fun importPdfFromUri(
+        uri: Uri,
+        docId: String,
+        preferredResolver: ContentResolver? = null
+    ): File = withContext(Dispatchers.IO) {
         docsDir.mkdirs()
         val destFile = File(docsDir, "$docId.pdf")
         val tmpFile = File(docsDir, "$docId.${UUID.randomUUID()}.tmp")
@@ -232,7 +250,7 @@ class StorageManager(private val context: Context) {
         val repairedTmpFile = File(docsDir, "$docId.${UUID.randomUUID()}.repaired.tmp")
         val convertedTmpFile = File(docsDir, "$docId.${UUID.randomUUID()}.office.tmp")
         try {
-            copyUriToTempFile(uri, tmpFile)
+            copyUriToTempFile(uri, tmpFile, preferredResolver)
 
             val headerOffset = findPdfHeaderOffset(tmpFile)
             if (headerOffset >= 0) {

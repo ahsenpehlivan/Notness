@@ -3,6 +3,7 @@ package com.notness.data.repository
 import android.content.Context
 import com.notness.data.model.Document
 import com.notness.data.model.DocumentType
+import com.notness.data.model.EraserMode
 import com.notness.data.model.Folder
 import com.notness.data.model.PageTemplate
 import com.notness.ui.theme.NotnessThemeId
@@ -56,6 +57,7 @@ class NotesRepository(
     }
 
     private var activeScopeKey: String = "guest"
+    private var isScopeLoaded: Boolean = false
     private var seededDefaults: Boolean = false
     private var deletedFolderIds: MutableSet<String> = mutableSetOf()
     private var deletedDocIds: MutableSet<String> = mutableSetOf()
@@ -88,6 +90,64 @@ class NotesRepository(
     fun setAutoSyncEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("auto_sync_enabled", enabled).apply()
         _isAutoSyncEnabled.value = enabled
+    }
+
+    private val _isStylusOnlyMode = MutableStateFlow(prefs.getBoolean("stylus_only_mode", false))
+    val isStylusOnlyMode: StateFlow<Boolean> = _isStylusOnlyMode.asStateFlow()
+
+    fun setStylusOnlyMode(enabled: Boolean) {
+        prefs.edit().putBoolean("stylus_only_mode", enabled).apply()
+        _isStylusOnlyMode.value = enabled
+    }
+
+    private val _isAutoShapeEnabled = MutableStateFlow(prefs.getBoolean("auto_shape_enabled", false))
+    val isAutoShapeEnabled: StateFlow<Boolean> = _isAutoShapeEnabled.asStateFlow()
+
+    fun setAutoShapeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_shape_enabled", enabled).apply()
+        _isAutoShapeEnabled.value = enabled
+    }
+
+    private val _isContinuousMode = MutableStateFlow(prefs.getBoolean("continuous_mode_enabled", true))
+    val isContinuousMode: StateFlow<Boolean> = _isContinuousMode.asStateFlow()
+
+    fun setContinuousMode(enabled: Boolean) {
+        prefs.edit().putBoolean("continuous_mode_enabled", enabled).apply()
+        _isContinuousMode.value = enabled
+    }
+
+    fun getSavedStrokeWidth(): Float = prefs.getFloat("last_stroke_width", 3.5f).coerceIn(1f, 30f)
+
+    fun setSavedStrokeWidth(width: Float) {
+        prefs.edit().putFloat("last_stroke_width", width.coerceIn(1f, 30f)).apply()
+    }
+
+    fun getSavedHighlighterWidth(): Float = prefs.getFloat("last_highlighter_width", 24f).coerceIn(10f, 60f)
+
+    fun setSavedHighlighterWidth(width: Float) {
+        prefs.edit().putFloat("last_highlighter_width", width.coerceIn(10f, 60f)).apply()
+    }
+
+    fun getSavedEraserWidth(): Float = prefs.getFloat("last_eraser_width", 24f).coerceIn(8f, 80f)
+
+    fun setSavedEraserWidth(width: Float) {
+        prefs.edit().putFloat("last_eraser_width", width.coerceIn(8f, 80f)).apply()
+    }
+
+    fun getSavedEraserMode(): EraserMode = try {
+        EraserMode.valueOf(prefs.getString("last_eraser_mode", EraserMode.PRECISION.name) ?: EraserMode.PRECISION.name)
+    } catch (_: Exception) {
+        EraserMode.PRECISION
+    }
+
+    fun setSavedEraserMode(mode: EraserMode) {
+        prefs.edit().putString("last_eraser_mode", mode.name).apply()
+    }
+
+    fun getSavedActiveColorHex(): Long = prefs.getLong("last_active_color_hex", 0xFF0F172AL)
+
+    fun setSavedActiveColorHex(colorHex: Long) {
+        prefs.edit().putLong("last_active_color_hex", colorHex).apply()
     }
 
     private fun metadataFileForScope(scopeKey: String): File {
@@ -193,7 +253,11 @@ class NotesRepository(
     suspend fun setActiveUser(userId: String?) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val targetScope = if (userId.isNullOrBlank()) "guest" else "user_$userId"
+            if (isScopeLoaded && activeScopeKey == targetScope) {
+                return@withLock
+            }
             activeScopeKey = targetScope
+            isScopeLoaded = true
 
             // One-time migration from legacy single-file `library_metadata.json` if present
             val legacyFile = File(context.filesDir, "library_metadata.json")
@@ -498,6 +562,40 @@ class NotesRepository(
         }
         target?.let {
             storageManager.deleteDocumentFiles(docId, it.filePath)
+        }
+    }
+
+    /**
+     * Permanently deletes all local documents, annotations, thumbnails, and metadata
+     * belonging to the specified user account.
+     */
+    suspend fun purgeUserWorkspace(userId: String) = withContext(Dispatchers.IO) {
+        val targetScope = "user_$userId"
+        val docsToDelete = mutex.withLock {
+            val targetFile = metadataFileForScope(targetScope)
+            val bakFile = File(targetFile.parentFile, "${targetFile.name}.bak")
+            val diskDocs = readLibraryDataSafely(targetFile)?.documents.orEmpty()
+            val memoryDocs = if (activeScopeKey == targetScope) _documents.value else emptyList()
+            val combined = (diskDocs + memoryDocs).associateBy { it.id }.values.toList()
+
+            if (targetFile.exists()) targetFile.delete()
+            if (bakFile.exists()) bakFile.delete()
+
+            if (activeScopeKey == targetScope) {
+                _folders.value = emptyList()
+                _documents.value = emptyList()
+                deletedFolderIds.clear()
+                deletedDocIds.clear()
+                seededDefaults = false
+                isScopeLoaded = false
+            }
+            combined
+        }
+
+        for (doc in docsToDelete) {
+            try {
+                storageManager.deleteDocumentFiles(doc.id, doc.filePath)
+            } catch (_: Exception) {}
         }
     }
 

@@ -694,6 +694,94 @@ class SupabaseSyncManager(private val context: Context) {
         }
     }
 
+    suspend fun deleteAccount(repository: NotesRepository? = null): Result<Unit> = withContext(Dispatchers.IO) {
+        val c = client ?: return@withContext Result.failure(Exception("Bulut servisine şu anda ulaşılamıyor."))
+        val userId = resolveAuthenticatedUserId(c) ?: _currentUser.value?.id
+            ?: return@withContext Result.failure(Exception("Aktif kullanıcı oturumu bulunamadı."))
+
+        val deleteResult = syncMutex.withLock {
+            try {
+                // 1. Collect all remote and local document IDs to remove their binary files from Supabase Storage
+                val remoteDocIds = try {
+                    c.postgrest["notsen_tablet_docs"].select {
+                        filter { eq("user_id", userId) }
+                    }.decodeList<SupabaseTabletDoc>().map { it.id }
+                } catch (e: Exception) {
+                    val raw = (e.message ?: e.localizedMessage ?: "").lowercase()
+                    if (raw.contains("network") || raw.contains("unable to resolve host") || raw.contains("timeout") || raw.contains("connect")) {
+                        return@withLock Result.failure(
+                            Exception("Hesabınızı buluttan silmek için internet bağlantısı gereklidir. Lütfen bağlantınızı kontrol edip tekrar deneyin.")
+                        )
+                    }
+                    emptyList()
+                }
+
+                val localDocIds = repository?.documents?.value?.map { it.id }.orEmpty()
+                val allDocIds = (remoteDocIds + localDocIds).toSet()
+
+                if (allDocIds.isNotEmpty()) {
+                    try {
+                        val storagePaths = allDocIds.flatMap { docId ->
+                            listOf("$userId/$docId.pdf", "$userId/$docId.jpg")
+                        }
+                        c.storage.from(TABLET_FILES_BUCKET).delete(storagePaths)
+                    } catch (_: Exception) {}
+                }
+
+                try {
+                    val objects = c.storage.from(TABLET_FILES_BUCKET).list(userId)
+                    val remainingPaths = objects.mapNotNull { obj ->
+                        obj.name.takeIf { it.isNotBlank() }?.let { "$userId/$it" }
+                    }
+                    if (remainingPaths.isNotEmpty()) {
+                        c.storage.from(TABLET_FILES_BUCKET).delete(remainingPaths)
+                    }
+                } catch (_: Exception) {}
+
+                // 2. Delete all user records from Supabase tables (annotations, docs, folders)
+                c.postgrest["notsen_tablet_annotations"].delete {
+                    filter { eq("user_id", userId) }
+                }
+                c.postgrest["notsen_tablet_docs"].delete {
+                    filter { eq("user_id", userId) }
+                }
+                c.postgrest["notsen_tablet_folders"].delete {
+                    filter { eq("user_id", userId) }
+                }
+
+                // 3. Invoke server-side auth.users deletion RPC if configured on Supabase
+                try {
+                    c.postgrest.rpc("delete_user_account")
+                } catch (_: Exception) {
+                    try {
+                        c.postgrest.rpc("delete_user")
+                    } catch (_: Exception) {}
+                }
+
+                // 4. Purge local workspace, files, and preferences for this user
+                prefs.edit().remove(uploadedBinarySetKey(userId)).apply()
+                repository?.purgeUserWorkspace(userId)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Log.e(TAG, "Account deletion failed", e)
+                val raw = (e.message ?: e.localizedMessage ?: "").lowercase()
+                val errMsg = if (raw.contains("network") || raw.contains("unable to resolve host") || raw.contains("timeout") || raw.contains("connect")) {
+                    "İnternet bağlantısı kurulamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin."
+                } else {
+                    "Hesap silme işlemi tamamlanamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin."
+                }
+                Result.failure(Exception(errMsg))
+            }
+        }
+
+        if (deleteResult.isFailure) {
+            return@withContext deleteResult
+        }
+
+        signOut()
+        Result.success(Unit)
+    }
+
     private fun encodeDocType(doc: Document): String {
         return if (doc.type == DocumentType.NOTEBOOK) {
             "NOTEBOOK:${doc.defaultTemplate.name}"
@@ -767,6 +855,11 @@ class SupabaseSyncManager(private val context: Context) {
             val bytes = localFile.readBytes()
             c.storage.from(TABLET_FILES_BUCKET).upload(path = remotePath, data = bytes) {
                 upsert = true
+                contentType = when (doc.type) {
+                    DocumentType.PDF -> io.ktor.http.ContentType.Application.Pdf
+                    DocumentType.IMAGE -> io.ktor.http.ContentType.Image.JPEG
+                    else -> io.ktor.http.ContentType.Application.OctetStream
+                }
             }
             markBinaryUploaded(userId, doc.id, fileSize)
         } catch (e: Exception) {

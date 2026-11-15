@@ -526,6 +526,17 @@ object OfficeToPdfConverter {
     ) {
         for (el in spTree.childElements()) {
             when (el.localTag()) {
+                "AlternateContent" -> {
+                    val branch = el.firstChildByTag("Fallback") ?: el.firstChildByTag("Choice")
+                    if (branch != null) {
+                        renderSpTree(
+                            canvas, zip, branch, rels, theme, clrMap, placeholders,
+                            emuToPtX, emuToPtY, ptScale, pageW, pageH,
+                            defaultTextColor, skipPlaceholders, parentTransform
+                        )
+                    }
+                }
+
                 "grpSp" -> {
                     val grpPr = el.firstChildByTag("grpSpPr")
                     val xfrm = grpPr?.firstChildByTag("xfrm")
@@ -915,6 +926,16 @@ object OfficeToPdfConverter {
                         }
                     }
                     "br" -> ssb.append("\n")
+                    "AlternateContent", "m" -> {
+                        val txt = child.textContent?.trim().orEmpty()
+                        if (txt.isNotEmpty()) {
+                            val start = ssb.length
+                            ssb.append(txt)
+                            val end = ssb.length
+                            ssb.setSpan(ExactFloatSizeSpan(paraFontPt.coerceIn(7f, 64f)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            ssb.setSpan(ForegroundColorSpan(paraColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    }
                 }
             }
 
@@ -1209,14 +1230,20 @@ object OfficeToPdfConverter {
 
             val keyByIdx = ph.attr("idx")?.let { "idx:$it" }
             val keyByType = ph.attr("type")?.let { "type:$it" }
-            val spec = PlaceholderSpec(box = box, defaultFontPt = defSz)
+            val prevByType = keyByType?.let { out[it] } ?: out["type:body"]
             if (keyByIdx != null) {
                 val prev = out[keyByIdx]
-                out[keyByIdx] = PlaceholderSpec(box ?: prev?.box, defSz ?: prev?.defaultFontPt)
+                out[keyByIdx] = PlaceholderSpec(
+                    box = box ?: prev?.box ?: prevByType?.box,
+                    defaultFontPt = defSz ?: prev?.defaultFontPt ?: prevByType?.defaultFontPt
+                )
             }
             if (keyByType != null) {
                 val prev = out[keyByType]
-                out[keyByType] = PlaceholderSpec(box ?: prev?.box, defSz ?: prev?.defaultFontPt)
+                out[keyByType] = PlaceholderSpec(
+                    box = box ?: prev?.box ?: prevByType?.box,
+                    defaultFontPt = defSz ?: prev?.defaultFontPt ?: prevByType?.defaultFontPt
+                )
             }
         }
     }
@@ -1397,8 +1424,11 @@ object OfficeToPdfConverter {
 
     private fun collectParagraphPlainCheck(p: Element): Boolean {
         for (c in p.childElements()) {
-            if (c.localTag() == "r" || c.localTag() == "fld") {
+            val tag = c.localTag()
+            if (tag == "r" || tag == "fld") {
                 if (!c.firstChildByTag("t")?.textContent.isNullOrEmpty()) return true
+            } else if (tag == "AlternateContent" || tag == "m") {
+                if (!c.textContent.isNullOrBlank()) return true
             }
         }
         return false
@@ -1598,13 +1628,28 @@ object OfficeToPdfConverter {
                                                     ssb.append("\n")
                                                 }
                                             }
-                                            "drawing", "pict" -> {
+                                            "drawing", "pict", "AlternateContent" -> {
                                                 extractWordDrawingImages(rc, docRels, inlineImages)
+                                                val txbx = findFirstDescendant(rc, "txbxContent")
+                                                if (txbx != null) {
+                                                    for (tp in txbx.childElements()) {
+                                                        if (tp.localTag() == "p") {
+                                                            if (ssb.isNotEmpty() && !ssb.endsWith("\n")) {
+                                                                ssb.append("\n")
+                                                            }
+                                                            collectRunsFrom(tp)
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                "hyperlink", "smartTag", "ins", "sdtContent" -> collectRunsFrom(child)
+                                "hyperlink", "smartTag", "ins", "sdtContent", "oMath", "oMathPara" -> collectRunsFrom(child)
+                                "AlternateContent" -> {
+                                    val branch = child.firstChildByTag("Fallback") ?: child.firstChildByTag("Choice")
+                                    if (branch != null) collectRunsFrom(branch)
+                                }
                             }
                         }
                     }
